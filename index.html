@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SONOFF Energy Dashboard</title>
+<script>/* apply a saved theme before first paint (no flash) */
+try { const t = localStorage.getItem("sonoff-theme"); if (t) document.documentElement.dataset.theme = document.documentElement.dataset.mode = t; } catch {}</script>
 <style>
 :root {
   color-scheme: light;
@@ -13,14 +15,22 @@
   --on: #0aac23; --off: #9a9a9a; --critical: #dc3c3d;
   --ring-on: #7fcf8c; --ring-off: #e8898a; --glow: 10,172,35;
 }
+/* dark: follows the system unless the theme button picked one (data-theme on <html>) */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     color-scheme: dark;
     --bg: #111111; --surface: #191919; --surface-2: #232323; --border: #2e2e2e;
     --text: #efefef; --text-2: #a3a3a3; --text-3: #8c8c8c; --grid: #2a2a2a; --axis: #3a3a3a;
     --accent: #338ced; --accent-fill: rgba(51,140,237,.16); --muted-ink: #5e5e5e;
     --off: #6b6b6b; --ring-on: #2f8a3e; --ring-off: #a84a4b;
   }
+}
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #111111; --surface: #191919; --surface-2: #232323; --border: #2e2e2e;
+    --text: #efefef; --text-2: #a3a3a3; --text-3: #8c8c8c; --grid: #2a2a2a; --axis: #3a3a3a;
+    --accent: #338ced; --accent-fill: rgba(51,140,237,.16); --muted-ink: #5e5e5e;
+    --off: #6b6b6b; --ring-on: #2f8a3e; --ring-off: #a84a4b;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text);
@@ -31,6 +41,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .btn:hover { border-color: var(--text-3); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn:disabled { opacity: .5; cursor: default; }
+.btn.icon { width: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.btn.icon svg { width: 18px; height: 18px; }
+.theme-dark-icon { display: none; }
+:root[data-mode="dark"] .theme-dark-icon { display: block; } :root[data-mode="dark"] .theme-light-icon { display: none; }
 header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 header h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
 .sub { color: var(--text-2); font-size: 13px; }
@@ -56,8 +70,8 @@ header h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.01em
 .card.is-on { border-color: var(--ring-on); animation: onpulse 4s ease-in-out infinite; }
 .card.is-off { border-color: var(--ring-off); }
 @keyframes onpulse {
-  0%,100% { box-shadow: 0 0 0 1px rgba(var(--glow),.35), 0 0 0 0 rgba(var(--glow),0); }
-  50% { box-shadow: 0 0 0 1px rgba(var(--glow),.6), 0 0 6px 1px rgba(var(--glow),.14); }
+  0%,100% { box-shadow: 0 0 0 1px rgba(var(--glow),.45), 0 0 2px 0 rgba(var(--glow),.08); }
+  50% { box-shadow: 0 0 0 1px rgba(var(--glow),.75), 0 0 10px 2px rgba(var(--glow),.26); }
 }
 @media (prefers-reduced-motion: reduce) { .card.is-on { animation: none; box-shadow: 0 0 0 1px rgba(var(--glow),.5); } }
 body.dragging .card { animation: none; }
@@ -71,6 +85,17 @@ body.dragging .card { animation: none; }
 .c-name { font-size: 13px; font-weight: 600; line-height: 1.25; min-height: 33px; overflow: hidden;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .c-host { color: var(--text-3); font-size: 11px; }
+.editable { display: block; width: 100%; text-align: left; border: none; background: transparent; padding: 1px 3px; margin: -1px -3px;
+  border-radius: 5px; cursor: text; color: inherit; }
+.editable:hover { background: var(--surface-2); }
+.editable:focus-visible { outline: 2px solid var(--accent); }
+.c-name.editable { display: -webkit-box; }
+.edit-in { width: calc(100% + 6px); margin: -2px -3px; padding: 1px 3px; border-radius: 5px; border: 1px solid var(--accent); background: var(--bg);
+  color: var(--text); font: inherit; }
+.edit-in.bad { border-color: var(--critical); }
+.edit-in.name { font-size: 13px; font-weight: 600; }
+.edit-in.host { font-size: 11px; font-variant-numeric: tabular-nums; }
+.edit-msg { font-size: 11px; color: var(--critical); }
 .toggle { flex: none; position: relative; width: 44px; height: 26px; border-radius: 13px; border: none; padding: 0; background: var(--off); transition: background .15s; }
 .toggle::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff;
   box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
@@ -95,6 +120,13 @@ body.dragging .card { animation: none; }
 .c-chart .t span:last-child { margin-left: auto; }
 .c-chart svg { display: block; width: 100%; overflow: visible; }
 .p-svg { height: 64px; } .e-svg { height: 44px; }
+.p-plot { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 4px; }
+.p-y { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; height: 64px;
+  font-size: 10px; line-height: 1; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.p-y span:first-child { transform: translateY(-1px); } .p-y span:last-child { transform: translateY(1px); }
+.p-x { grid-column: 2; display: flex; justify-content: space-between; margin-top: 3px; font-size: 10px; line-height: 1.2;
+  color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.banner.warn { border-style: solid; border-color: var(--ring-off); color: var(--text); }
 .ink-line { fill: none; stroke: var(--accent); stroke-width: 1.75; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .ink-area { fill: var(--accent-fill); }
 .ink-bar { fill: var(--accent); }
@@ -142,6 +174,10 @@ input { font: inherit; padding: 7px 9px; border-radius: 8px; border: 1px solid v
     <button class="btn" id="allOn">All on</button>
     <button class="btn" id="allOff">All off</button>
     <button class="btn" id="manage">Devices &amp; settings</button>
+    <button class="btn icon" id="themeBtn" type="button" aria-label="Switch to dark mode" title="Switch to dark mode">
+      <svg class="theme-light-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      <svg class="theme-dark-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    </button>
   </header>
 
   <div class="banner" id="banner" hidden></div>
@@ -183,19 +219,27 @@ input { font: inherit; padding: 7px 9px; border-radius: 8px; border: 1px solid v
       <button type="button" class="grip" title="Drag to move · arrow keys">
         <svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true" fill="currentColor"><circle cx="2" cy="2" r="1.3"/><circle cx="6" cy="2" r="1.3"/><circle cx="2" cy="7" r="1.3"/><circle cx="6" cy="7" r="1.3"/><circle cx="2" cy="12" r="1.3"/><circle cx="6" cy="12" r="1.3"/></svg>
       </button>
-      <div class="c-title"><div class="c-name"></div><div class="c-host"></div></div>
+      <div class="c-title">
+        <button type="button" class="c-name editable" title="Click to rename"></button>
+        <button type="button" class="c-host editable" title="Click to change the IP address"></button>
+        <div class="edit-msg" hidden></div>
+      </div>
       <button type="button" class="toggle" role="switch" aria-checked="false"></button>
     </div>
     <div class="c-live"><div class="c-pw"></div><span class="c-state"><span class="dot"></span><span class="st"></span></span></div>
     <div class="c-today"></div>
     <div class="c-err" hidden></div>
     <div class="c-chart first">
-      <div class="t"><span>Power</span><span class="pmax"></span></div>
+      <div class="p-plot">
+      <div class="p-y" aria-hidden="true"><span class="y-max"></span><span>0</span></div>
       <svg class="p-svg" viewBox="0 0 240 110" preserveAspectRatio="none" role="img">
         <line class="gl" x1="0" x2="240" y1="2" y2="2"/><line class="ax" x1="0" x2="240" y1="110" y2="110"/>
         <path class="ink-area"/><path class="ink-line"/>
+        <line class="gl" x1="0" x2="240" y1="56" y2="56"/>
         <line class="hover-x" x1="0" x2="0" y1="0" y2="110" stroke="var(--text-3)" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" visibility="hidden"/>
       </svg>
+      <div class="p-x" aria-hidden="true"><span class="x-0"></span><span class="x-1"></span><span>now</span></div>
+      </div>
     </div>
     <div class="c-chart">
       <div class="t"><span>Daily</span><span class="esum"></span></div>
@@ -235,6 +279,25 @@ input { font: inherit; padding: 7px 9px; border-radius: 8px; border: 1px solid v
 </dialog>
 
 <script>
+/* theme: saved choice wins, otherwise follow the system */
+(() => {
+  const root = document.documentElement, sys = matchMedia("(prefers-color-scheme: dark)");
+  let saved = null; try { saved = localStorage.getItem("sonoff-theme"); } catch {}
+  const apply = () => {
+    const mode = saved || (sys.matches ? "dark" : "light");
+    if (saved) root.dataset.theme = saved; else delete root.dataset.theme;
+    root.dataset.mode = mode;
+    const btn = document.getElementById("themeBtn");
+    if (btn) { const label = mode === "dark" ? "Switch to light mode" : "Switch to dark mode"; btn.setAttribute("aria-label", label); btn.title = label; }
+  };
+  apply();
+  sys.addEventListener("change", () => { if (!saved) apply(); });
+  document.getElementById("themeBtn").addEventListener("click", () => {
+    saved = root.dataset.mode === "dark" ? "light" : "dark";
+    try { localStorage.setItem("sonoff-theme", saved); } catch {}
+    apply();
+  });
+})();
 (() => {
 "use strict";
 const $ = (s, el = document) => el.querySelector(s);
@@ -259,10 +322,10 @@ const realApi = {
 };
 
 function makeDemoApi() {
-  const defs = [["Water heater","heater",1800],["Garage fridge","fridge",140],["Pool pump","pump",750],["Living room lamp","lamp",60],
-    ["TV + soundbar","tv",110],["Dishwasher","cycle",1900],["Washing machine","cycle",2100],["Dryer","cycle",2600],["Kitchen fridge","fridge",160],
-    ["Chest freezer","fridge",90],["Office desk","desk",180],["Server rack","flat",210],["EV charger","ev",3500],["Heat pump","heater",1200],
-    ["Bathroom heater","heater",900],["Porch lights","lamp",40],["Garden pump","pump",400],["Aquarium","flat",65],["Coffee machine","coffee",1300],["Bedroom AC","heater",950]]
+  const defs = [["Sofa","heater",1800],["Armchair","fridge",140],["Recliner","pump",750],["Barstool","lamp",60],
+    ["Bench","tv",110],["Ottoman","cycle",1900],["Rocker","cycle",2100],["Beanbag","cycle",2600],["Chair","fridge",160],
+    ["Throne","fridge",90],["Swing","desk",180],["Hammock","flat",210],["Couch","ev",3500],["Loveseat","heater",1200],
+    ["Futon","heater",900],["Stool","lamp",40],["Chaise","pump",400],["Saddle","flat",65],["Pouf","coffee",1300],["Toilet","heater",950]]
     .map(([name, kind, rated], k) => ({id: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), name, kind, rated, k, on: k !== 2 && k !== 15, offline: k === 16}));
   const settings = {poll_seconds: 1, price_per_kwh: 0.15, currency: "$"};
   const rnd = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
@@ -290,7 +353,7 @@ function makeDemoApi() {
       const q = new URLSearchParams(p.split("?")[1] || "");
       if (p.startsWith("/api/state")) return {demo: true, settings, server_time: now() / 1000, devices: defs.map(d => {
         const w = d.offline ? null : live(d);
-        return {id: d.id, name: d.name, host: "192.168.1." + (41 + d.k), channel: 1, online: !d.offline, on: d.on, power_w: w,
+        return {id: d.id, name: d.name, host: d.host || "192.168.1." + (41 + d.k), channel: 1, online: !d.offline, on: d.on, power_w: w,
           voltage: 230, current: (w || 0) / 230, total_kwh: 100 + d.k * 40, today_kwh: dayKwh(d, sod(), now()),
           error: d.offline ? "unreachable (timed out)" : null};
       })};
@@ -313,6 +376,9 @@ function makeDemoApi() {
       if (m) { const d = defs.find(x => x.id === decodeURIComponent(m[1])); if (d.offline) throw new Error("unreachable (timed out)");
         d.on = body.on === "toggle" ? !d.on : !!body.on; return {on: d.on}; }
       if (p === "/api/all") { defs.forEach(d => { if (!d.offline) d.on = !!body.on; }); return {}; }
+      if (p === "/api/devices") { const d = defs.find(x => x.id === body.id);
+        if (d) { d.name = body.name || d.name; if (body.host) d.host = body.host; return {id: d.id}; }
+        throw new Error("Adding devices needs server.py"); }
       if (p === "/api/order") { const pos = new Map(body.ids.map((id, i) => [id, i])); defs.sort((a, b) => pos.get(a.id) - pos.get(b.id)); return {}; }
       if (p === "/api/settings") { Object.assign(settings, {price_per_kwh: +body.price_per_kwh, currency: body.currency, poll_seconds: Math.max(1, +body.poll_seconds)}); return {}; }
       throw new Error("Not available in the preview — run server.py");
@@ -325,7 +391,10 @@ const fmtW = w => w == null ? "–" : w >= 1000 ? (w / 1000).toFixed(2) + " kW" 
 const partsW = w => w == null ? ["–", ""] : w >= 1000 ? [(w / 1000).toFixed(2), "kW"] : [String(Math.round(w)), "W"];
 const fmtKwh = k => k == null ? "–" : k < 10 ? k.toFixed(2) : k < 100 ? k.toFixed(1) : Math.round(k).toLocaleString();
 const money = v => (state?.settings.currency || "$") + (v || 0).toFixed(2);
-const fmtAxis = w => w >= 1000 ? +(w / 1000).toFixed(2) + " kW" : +w.toFixed(1) + " W";
+const axisW = w => w >= 1000 ? +(w / 1000).toFixed(2) + " kW" : +w.toFixed(1) + " W";
+const axisT = (t, mins) => mins > 1440
+  ? new Date(t * 1000).toLocaleDateString(undefined, {weekday: "short"})
+  : new Date(t * 1000).toLocaleTimeString(undefined, {hour: "numeric", minute: "2-digit"}).replace(/\s?[AP]\.?M\.?$/i, "");
 const niceMax = v => { if (!(v > 0)) return 1; const p = 10 ** Math.floor(Math.log10(v)), n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p; };
 const rangeLabel = m => ({15: "15 min", 60: "1 h", 360: "6 h", 1440: "24 h", 10080: "7 d"})[m] || m + " min";
 const dayKey = i => { const d = new Date(); d.setHours(12,0,0,0); d.setDate(d.getDate() - i); return d.toLocaleDateString("en-CA"); };
@@ -341,7 +410,8 @@ function makeCard(d) {
   el.dataset.id = d.id;
   const r = {
     name: $(".c-name", el), host: $(".c-host", el), toggle: $(".toggle", el), grip: $(".grip", el), pw: $(".c-pw", el),
-    st: $(".st", el), today: $(".c-today", el), err: $(".c-err", el), pmax: $(".pmax", el), esum: $(".esum", el),
+    st: $(".st", el), today: $(".c-today", el), err: $(".c-err", el), msg: $(".edit-msg", el),
+    yMax: $(".y-max", el), x0: $(".x-0", el), x1: $(".x-1", el), esum: $(".esum", el),
     pSvg: $(".p-svg", el), area: $(".ink-area", el), line: $(".ink-line", el), hx: $(".hover-x", el), eSvg: $(".e-svg", el), bars: $(".ink-bar", el),
   };
   r.toggle.addEventListener("click", e => { e.stopPropagation(); toggle(d.id, r.toggle); });
@@ -355,6 +425,8 @@ function makeCard(d) {
     placeCards(); saveOrder(); r.grip.focus();
     say(`${cards.get(d.id).name} moved to position ${b + 1} of ${order.length}`);
   });
+  r.name.addEventListener("click", e => { e.stopPropagation(); beginEdit(d.id, "name"); });
+  r.host.addEventListener("click", e => { e.stopPropagation(); beginEdit(d.id, "host"); });
   // drag & drop
   el.addEventListener("dragstart", e => {
     dragId = d.id; e.dataTransfer.effectAllowed = "move";
@@ -424,8 +496,11 @@ function updateCard(c, d) {
   el.classList.toggle("is-on", on);
   el.classList.toggle("is-off", online && !d.on);
   el.classList.toggle("is-offline", !online);
-  if (r.name.textContent !== d.name) { r.name.textContent = d.name; r.name.title = d.name; }
-  r.host.textContent = d.host + (d.channel > 1 ? " · ch " + d.channel : "");
+  c.host = d.host; c.channel = d.channel;
+  if (c.editing !== "name" && r.name.textContent !== d.name) r.name.textContent = d.name;
+  r.name.setAttribute("aria-label", `${d.name} — click to rename`);
+  if (c.editing !== "host") r.host.textContent = d.host + (d.channel > 1 ? " · ch " + d.channel : "");
+  r.host.setAttribute("aria-label", `IP address ${d.host} — click to change`);
   r.grip.setAttribute("aria-label", `Move ${d.name}: drag, or use arrow keys`);
   if (!r.toggle.classList.contains("busy")) r.toggle.setAttribute("aria-checked", String(!!d.on));
   r.toggle.disabled = !online;
@@ -434,12 +509,51 @@ function updateCard(c, d) {
   r.pw.innerHTML = `${v}<small>${u}</small>`;
   r.st.textContent = !online ? "Offline" : d.on ? "On" : "Off";
   const va = online && d.voltage != null ? ` · ${Math.round(d.voltage)} V · ${(d.current || 0).toFixed(2)} A` : "";
-  r.today.innerHTML = `Today <b>${fmtKwh(d.today_kwh)} kWh</b> · ${money((d.today_kwh || 0) * state.settings.price_per_kwh)}`;
+  r.today.innerHTML = `Today <b>${fmtKwh(d.today_kwh)} kWh</b>`;
   r.today.title = `Total ${fmtKwh(d.total_kwh)} kWh${va}`;
   r.err.hidden = true;
   const st = $(".c-state", el); st.title = !online && d.error ? d.error : "";
   r.pSvg.setAttribute("aria-label", `Power for ${d.name}, last ${rangeLabel(powerMinutes)}`);
   r.eSvg.setAttribute("aria-label", `Daily energy for ${d.name}, last ${energyDays} days`);
+}
+
+/* ---------------- inline editing of name / IP ---------------- */
+const HOST_RE = /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(?::\d{1,5})?$/;
+function beginEdit(id, field) {
+  const c = cards.get(id); if (!c || c.editing) return;
+  const {el, r} = c, btn = field === "name" ? r.name : r.host;
+  const original = field === "name" ? c.name : c.host;
+  const input = document.createElement("input");
+  input.className = "edit-in " + field; input.value = original; input.spellcheck = false;
+  input.setAttribute("aria-label", field === "name" ? "Device name" : "IP address or hostname");
+  if (field === "host") { input.inputMode = "url"; input.placeholder = "192.168.1.50"; }
+  c.editing = field; el.draggable = false; btn.hidden = true; btn.after(input);
+  input.focus(); input.select();
+  let done = false;
+  const finish = () => { done = true; input.remove(); btn.hidden = false; c.editing = null; el.draggable = true; r.msg.hidden = true; };
+  const fail = text => { r.msg.textContent = text; r.msg.hidden = false; input.classList.add("bad"); input.focus(); };
+  const save = async () => {
+    if (done) return;
+    const v = input.value.trim();
+    if (v === original) return finish();
+    if (!v) return fail(field === "name" ? "Name can't be empty" : "Enter an IP address");
+    if (field === "host" && !HOST_RE.test(v)) return fail("Use an IP address or hostname, e.g. 192.168.1.50");
+    input.disabled = true;
+    try {
+      await api.send("POST", "/api/devices", {id, name: field === "name" ? v : c.name, host: field === "host" ? v : c.host});
+      btn.textContent = v;
+      if (field === "name") c.name = v; else c.host = v;
+      finish(); say(field === "name" ? `Renamed to ${v}` : `IP address changed to ${v}`);
+      refresh();
+    } catch (err) { input.disabled = false; fail("Couldn't save: " + err.message); }
+  };
+  input.addEventListener("keydown", e => {
+    e.stopPropagation();
+    if (e.key === "Enter") { e.preventDefault(); save(); }
+    if (e.key === "Escape") { e.preventDefault(); finish(); btn.focus(); }
+  });
+  input.addEventListener("blur", () => { if (!input.disabled) save(); });
+  input.addEventListener("input", () => { input.classList.remove("bad"); r.msg.hidden = true; });
 }
 
 /* ---------------- KPIs + header ---------------- */
@@ -453,20 +567,30 @@ function renderTop() {
   $("#kOn").innerHTML = `${ds.filter(d => d.online && d.on).length}<small>of ${ds.length}</small>`;
   const offline = ds.filter(d => !d.online).length;
   $("#sub").textContent = `${ds.length} device${ds.length === 1 ? "" : "s"}${offline ? ` · ${offline} offline` : ""} · updated ${new Date().toLocaleTimeString()}`;
-  if (state.demo) { const b = $("#banner"); b.hidden = false;
-    b.textContent = api === realApi ? "Demo mode — 20 simulated devices. Start server.py without --demo to use your real MINI-1GSPs."
-      : "Preview with simulated data — run server.py on a computer on the same network as your MINI-1GSPs to control them for real."; }
+  renderBanner();
+}
+
+// Shown only when live data isn't available: no server (simulated preview), server unreachable, or server in --demo mode.
+function renderBanner() {
+  const b = $("#banner");
+  let text = null, warn = false;
+  if (api !== realApi) text = "Live data isn't available, so this is a preview with simulated data. Start server.py on a computer on the same network as your MINI-1GSPs — this page switches to live data as soon as it answers.";
+  else if (failures > 2) { text = "Live data isn't available right now: can't reach server.py. Showing the last values received — retrying every second."; warn = true; }
+  else if (state?.demo) text = "Demo mode: server.py is running with --demo, so these are simulated devices. Restart it without --demo for live data.";
+  b.hidden = !text; b.classList.toggle("warn", warn);
+  if (text && b.textContent !== text) b.textContent = text;
 }
 
 /* ---------------- charts ---------------- */
 function drawPower() {
   const now = Date.now() / 1000, t0 = now - powerMinutes * 60;
   const gap = Math.max(powerStep, state.settings.poll_seconds || 1) * 3.5;
-  $("#footPower").textContent = `Power charts: last ${rangeLabel(powerMinutes)} · each scaled to its own maximum`;
+  $("#footPower").textContent = `Power charts: last ${rangeLabel(powerMinutes)} · watts · each scaled to its own maximum`;
   cards.forEach(({r}, id) => {
     const pts = (powerData[id] || []).filter(p => p[0] >= t0);
     const ymax = niceMax(Math.max(10, ...pts.map(p => p[1]) ) * 1.05); // ≥10 W so standby draw doesn't fill the chart
-    r.pmax.textContent = "max " + fmtAxis(ymax);
+    r.yMax.textContent = axisW(ymax);
+    r.x0.textContent = axisT(t0, powerMinutes); r.x1.textContent = axisT((t0 + now) / 2, powerMinutes);
     r.ymax = ymax; r.pts = pts; r.t0 = t0; r.t1 = now;
     if (!pts.length) { r.line.setAttribute("d", ""); r.area.setAttribute("d", ""); return; }
     const x = t => ((t - t0) / (now - t0)) * W, y = v => H - 2 - (v / ymax) * (H - 6);
@@ -523,7 +647,7 @@ function hoverEnergy(id, r, e) {
   if (!r.days) return;
   const b = r.eSvg.getBoundingClientRect(), i = Math.max(0, Math.min(r.days.length - 1, Math.floor(((e.clientX - b.left) / b.width) * r.days.length)));
   const v = r.vals[i];
-  showTip(`<span class="t">${dayLabel(r.days[i])}</span> · <b>${fmtKwh(v)} kWh</b> · ${money(v * state.settings.price_per_kwh)}`, e);
+  showTip(`<span class="t">${dayLabel(r.days[i])}</span> · <b>${fmtKwh(v)} kWh</b>`, e);
 }
 
 /* ---------------- loading ---------------- */
@@ -541,7 +665,7 @@ async function refresh() {
   try {
     state = await api.get("/api/state"); failures = 0;
     renderTop(); syncCards();
-  } catch { if (++failures > 2) $("#sub").textContent = "Can't reach the server — retrying…"; }
+  } catch { if (++failures > 2) { $("#sub").textContent = "Can't reach the server — retrying…"; renderBanner(); } }
   finally { inflight = false; }
 }
 
@@ -604,7 +728,18 @@ $("#setForm").addEventListener("submit", async e => {
 /* ---------------- start ---------------- */
 async function start() {
   try { state = await realApi.get("/api/state"); api = realApi; }
-  catch { api = makeDemoApi(); state = await api.get("/api/state"); }
+  catch {
+    api = makeDemoApi(); state = await api.get("/api/state");
+    if (location.protocol.startsWith("http")) {
+      const probe = setInterval(async () => {
+        try {
+          const live = await realApi.get("/api/state");
+          clearInterval(probe); api = realApi; state = live; failures = 0;
+          renderTop(); syncCards(); loadPower(); loadEnergy(); say("Connected — showing live data");
+        } catch { }
+      }, 5000);
+    }
+  }
   renderTop(); syncCards(); loadPower(); loadEnergy();
   (function tick() { setTimeout(async () => { await refresh(); tick(); }, Math.max(1000, (state?.settings.poll_seconds || 1) * 1000)); })();
   setInterval(() => { if (!document.hidden) loadPower(); }, 5000);

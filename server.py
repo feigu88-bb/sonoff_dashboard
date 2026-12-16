@@ -250,13 +250,13 @@ class SimDevice:
 
 
 DEMO_DEVICES = [
-    ("Water heater", "heater", 1800), ("Garage fridge", "fridge", 140), ("Pool pump", "pump", 750),
-    ("Living room lamp", "lamp", 60), ("TV + soundbar", "tv", 110), ("Dishwasher", "cycle", 1900),
-    ("Washing machine", "cycle", 2100), ("Dryer", "cycle", 2600), ("Kitchen fridge", "fridge", 160),
-    ("Chest freezer", "fridge", 90), ("Office desk", "desk", 180), ("Server rack", "flat", 210),
-    ("EV charger", "ev", 3500), ("Heat pump", "heater", 1200), ("Bathroom heater", "heater", 900),
-    ("Porch lights", "lamp", 40), ("Garden pump", "pump", 400), ("Aquarium", "flat", 65),
-    ("Coffee machine", "coffee", 1300), ("Bedroom AC", "heater", 950),
+    ("Sofa", "heater", 1800), ("Armchair", "fridge", 140), ("Recliner", "pump", 750),
+    ("Barstool", "lamp", 60), ("Bench", "tv", 110), ("Ottoman", "cycle", 1900),
+    ("Rocker", "cycle", 2100), ("Beanbag", "cycle", 2600), ("Chair", "fridge", 160),
+    ("Throne", "fridge", 90), ("Swing", "desk", 180), ("Hammock", "flat", 210),
+    ("Couch", "ev", 3500), ("Loveseat", "heater", 1200), ("Futon", "heater", 900),
+    ("Stool", "lamp", 40), ("Chaise", "pump", 400), ("Saddle", "flat", 65),
+    ("Pouf", "coffee", 1300), ("Toilet", "heater", 950),
 ]
 
 
@@ -569,17 +569,28 @@ class App:
         d = {k: v for k, v in d.items() if k in ("id", "name", "host", "user", "password", "channel")}
         if not d.get("host"):
             raise ValueError("host is required")
+        d["host"] = d["host"].strip()
+        if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(?::\d{1,5})?", d["host"]):
+            raise ValueError("invalid IP address or hostname")
+        if "name" in d:
+            d["name"] = str(d["name"]).strip()[:80]
+            if not d["name"]:
+                raise ValueError("name can't be empty")
         d["id"] = re.sub(r"[^a-z0-9-]+", "-", (d.get("id") or d.get("name") or d["host"]).lower()).strip("-")
-        d["channel"] = int(d.get("channel") or 1)
+        if d.get("channel") not in (None, ""):
+            d["channel"] = int(d["channel"])
+        else:
+            d.pop("channel", None)
         with self.lock:
             devs = self.config["devices"]
             for i, old in enumerate(devs):
-                if old["id"] == d["id"]:
+                if old["id"] == d["id"]:  # edit: keep anything not sent (password, user, channel)
                     if not d.get("password"):
-                        d["password"] = old.get("password", "")
+                        d.pop("password", None)
                     devs[i] = {**old, **d}
                     break
             else:
+                d.setdefault("channel", 1)
                 devs.append(d)
             self._save_config()
         self._build_devices()

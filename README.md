@@ -5,9 +5,10 @@ This is a local web dashboard for controlling up to 20 or more SONOFF MINI-1GSP 
 **What it does**
 - Shows **one card per switch**, laid out in two rows (10 across for 20 devices). Each card has:
   - an on/off toggle
-  - live watts, today's kWh and cost
-  - a power chart scaled to that device
+  - live watts and today's kWh
+  - a power chart scaled to that device, labeled with its scale (watts) and times along the bottom
   - 14 days of daily-energy bars
+  - **click the name to rename it, or the IP address to change it**: Enter saves, Esc cancels. A new address takes effect at once, and the switch's password is kept.
 
   Hover a chart to see the exact reading at that point. Hover a card's "Today" line for lifetime kWh, volts and amps.
 - **Updates every second.** Status comes from the switches themselves, so a press of the physical button or a wall switch shows up within about 1–2 s.
@@ -15,7 +16,7 @@ This is a local web dashboard for controlling up to 20 or more SONOFF MINI-1GSP 
 - **Lets you arrange the cards.** Drag a card onto another to move it, or focus its ⋮⋮ handle and use ← → (one place) or ↑ ↓ (one row). The order is saved on the server, so it's the same on every screen.
 - Shows live power, energy today and the count of switches on across the top, with shared ranges for every card: power 15 min to 7 d, daily energy 7, 14 or 30 d.
 - Has **All on / All off** buttons, and lets you add, edit or remove devices and set the tariff from the browser.
-- Supports light and dark mode, and works on phones (the cards scroll sideways).
+- Has a **light/dark button** (sun/moon, top right). It follows your device's setting until you pick one, and then remembers the choice in that browser. Works on phones too (the cards scroll sideways).
 
 ## Quick start
 
@@ -75,7 +76,9 @@ To run it at boot on Linux, put `python3 /path/to/server.py --auth you:pass` in 
 | `POST /api/order` | saves the card order to `devices.json` |
 | `POST /api/devices`, `DELETE /api/devices/<id>`, `POST /api/settings` | manage devices and settings |
 
-Because there's one poller, several people viewing the dashboard don't add load on the switches. Opened as a plain file with no server, `index.html` runs on built-in simulated data.
+Because there's one poller, several people viewing the dashboard don't add load on the switches.
+
+A banner appears only when live data isn't available. That covers three cases: the page can't reach `server.py` at all (it then shows simulated data and switches to live data as soon as the server answers), the server stops answering (it keeps the last values and retries every second), or the server was started with `--demo`.
 
 **Device calls used:** `Switch.GetStatus`, `Switch.Set`, `Meter.GetStatus` (`power` in 0.01 W, `total_energy` in 0.01 kWh), each with `{"id": <channel>}`.
 
