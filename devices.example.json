@@ -1,0 +1,25 @@
+{
+  "poll_seconds": 1,
+  "timeout_seconds": 1.5,
+  "price_per_kwh": 0.15,
+  "currency": "$",
+  "meter_scale": 100,
+  "devices": [
+    {
+      "id": "water-heater",
+      "name": "Water heater",
+      "host": "192.168.1.50",
+      "user": "admin",
+      "password": "your-device-password",
+      "channel": 1
+    },
+    {
+      "id": "pool-pump",
+      "name": "Pool pump",
+      "host": "192.168.1.51",
+      "user": "admin",
+      "password": "",
+      "channel": 1
+    }
+  ]
+}

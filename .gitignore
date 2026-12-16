@@ -1,0 +1,4 @@
+devices.json
+*.db
+*.db-journal
+__pycache__/

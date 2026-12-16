@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SONOFF Energy Dashboard</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6f6f4; --surface: #ffffff; --surface-2: #f0f0ee; --border: #e3e3df;
+  --text: #191919; --text-2: #666666; --text-3: #767676; --grid: #ececec; --axis: #d6d6d2;
+  --accent: #257de0; --accent-fill: rgba(37,125,224,.12); --muted-ink: #a3a3a3;
+  --on: #0aac23; --off: #9a9a9a; --critical: #dc3c3d;
+  --ring-on: #7fcf8c; --ring-off: #e8898a; --glow: 10,172,35;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #111111; --surface: #191919; --surface-2: #232323; --border: #2e2e2e;
+    --text: #efefef; --text-2: #a3a3a3; --text-3: #8c8c8c; --grid: #2a2a2a; --axis: #3a3a3a;
+    --accent: #338ced; --accent-fill: rgba(51,140,237,.16); --muted-ink: #5e5e5e;
+    --off: #6b6b6b; --ring-on: #2f8a3e; --ring-off: #a84a4b;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.wrap { max-width: 1920px; margin: 0 auto; padding: 24px 24px 40px; display: flex; flex-direction: column; gap: 14px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+.btn { border: 1px solid var(--border); background: var(--surface); padding: 8px 14px; border-radius: 8px; min-height: 44px; }
+.btn:hover { border-color: var(--text-3); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn:disabled { opacity: .5; cursor: default; }
+header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+header h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
+.sub { color: var(--text-2); font-size: 13px; }
+.spacer { flex: 1; }
+.banner { background: var(--surface-2); border: 1px dashed var(--border); border-radius: 10px; padding: 10px 14px; color: var(--text-2); font-size: 13px; }
+.top { display: flex; gap: 12px; flex-wrap: wrap; align-items: stretch; }
+.kpi { flex: 1 1 180px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; }
+.kpi .label { color: var(--text-2); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.kpi .value { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.kpi .value small { font-size: 14px; font-weight: 500; color: var(--text-2); margin-left: 3px; }
+.ranges { flex: 2 1 420px; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 0 4px; }
+.ranges .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ranges .lbl { color: var(--text-2); font-size: 13px; width: 84px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.seg button { border: none; background: transparent; color: var(--text-2); padding: 5px 10px; }
+.seg button[aria-pressed="true"] { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.hint { color: var(--text-3); font-size: 12px; }
+
+.scroller { overflow-x: auto; padding: 3px 3px 6px; margin: -3px; }
+.grid { display: grid; gap: 10px; }
+.card { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px;
+  display: flex; flex-direction: column; gap: 8px; cursor: grab; transition: border-color .15s, box-shadow .15s, opacity .15s; }
+.card.is-on { border-color: var(--ring-on); animation: onpulse 4s ease-in-out infinite; }
+.card.is-off { border-color: var(--ring-off); }
+@keyframes onpulse {
+  0%,100% { box-shadow: 0 0 0 1px rgba(var(--glow),.35), 0 0 0 0 rgba(var(--glow),0); }
+  50% { box-shadow: 0 0 0 1px rgba(var(--glow),.6), 0 0 6px 1px rgba(var(--glow),.14); }
+}
+@media (prefers-reduced-motion: reduce) { .card.is-on { animation: none; box-shadow: 0 0 0 1px rgba(var(--glow),.5); } }
+body.dragging .card { animation: none; }
+.card.drag-src { opacity: .4; }
+.card.drop-target { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); animation: none; }
+.c-head { display: flex; align-items: flex-start; gap: 4px; }
+.grip { flex: none; width: 18px; height: 34px; margin: -4px 0 0 -6px; padding: 0; border: none; border-radius: 6px; background: transparent;
+  color: var(--off); cursor: grab; display: flex; align-items: center; justify-content: center; }
+.grip:focus-visible { outline: 2px solid var(--accent); }
+.c-title { min-width: 0; flex: 1; }
+.c-name { font-size: 13px; font-weight: 600; line-height: 1.25; min-height: 33px; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.c-host { color: var(--text-3); font-size: 11px; }
+.toggle { flex: none; position: relative; width: 44px; height: 26px; border-radius: 13px; border: none; padding: 0; background: var(--off); transition: background .15s; }
+.toggle::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
+.toggle[aria-checked="true"] { background: var(--on); }
+.toggle[aria-checked="true"]::after { transform: translateX(18px); }
+.toggle:disabled { opacity: .45; cursor: default; }
+.toggle.busy { opacity: .6; }
+.c-live { display: flex; align-items: baseline; gap: 6px; }
+.c-pw { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.c-pw small { font-size: 12px; color: var(--text-2); font-weight: 500; margin-left: 2px; }
+.card:not(.is-on) .c-pw { color: var(--text-3); }
+.c-state { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-2); }
+.dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: var(--off); }
+.is-on .dot { background: var(--on); } .is-offline .dot { background: var(--critical); }
+.c-today { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.c-today b { color: var(--text); font-weight: 550; }
+.c-err { font-size: 11px; color: var(--critical); overflow-wrap: anywhere; }
+.c-chart { display: flex; flex-direction: column; gap: 2px; }
+.c-chart.first { border-top: 1px solid var(--grid); padding-top: 8px; }
+.c-chart .t { display: flex; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.c-chart .t span:first-child { color: var(--text); font-weight: 600; }
+.c-chart .t span:last-child { margin-left: auto; }
+.c-chart svg { display: block; width: 100%; overflow: visible; }
+.p-svg { height: 64px; } .e-svg { height: 44px; }
+.ink-line { fill: none; stroke: var(--accent); stroke-width: 1.75; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.ink-area { fill: var(--accent-fill); }
+.ink-bar { fill: var(--accent); }
+.is-offline .ink-line { stroke: var(--muted-ink); } .is-offline .ink-area { fill: var(--surface-2); } .is-offline .ink-bar { fill: var(--muted-ink); }
+.gl { stroke: var(--grid); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.ax { stroke: var(--axis); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.foot { display: flex; gap: 16px; color: var(--text-3); font-size: 12px; flex-wrap: wrap; }
+.empty { grid-column: 1 / -1; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 40px; text-align: center; color: var(--text-2); }
+.tip { position: fixed; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px;
+  font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.14); font-variant-numeric: tabular-nums; display: none; z-index: 20; white-space: nowrap; }
+.tip b { font-weight: 600; }
+.tip .t { color: var(--text-2); }
+/* dialog */
+dialog { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); padding: 0; width: min(560px, 94vw); }
+dialog::backdrop { background: rgba(0,0,0,.4); }
+.dh { display: flex; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+.dh h3 { margin: 0; font-size: 16px; }
+.db { padding: 16px; display: grid; gap: 16px; max-height: 70vh; overflow: auto; }
+dialog h4 { margin: 0 0 8px; font-size: 13px; color: var(--text-2); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.devlist { display: grid; gap: 6px; }
+.devlist .r { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.devlist .h { color: var(--text-3); font-size: 12px; }
+.devlist button { padding: 4px 8px; font-size: 12px; min-height: 32px; }
+.danger { color: var(--critical) !important; }
+form.f { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+form.f label { display: grid; gap: 4px; font-size: 12px; color: var(--text-2); }
+form.f .full { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; }
+input { font: inherit; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+.msg { font-size: 12px; color: var(--text-2); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+@media (max-width: 760px) {
+  form.f { grid-template-columns: 1fr; } .ranges .lbl { width: auto; }
+  .kpi { flex: 1 1 100px; padding: 10px 12px; } .kpi .value { font-size: 20px; } .kpi .label { font-size: 11px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Energy dashboard</h1>
+      <div class="sub" id="sub">Connecting…</div>
+    </div>
+    <div class="spacer"></div>
+    <button class="btn" id="allOn">All on</button>
+    <button class="btn" id="allOff">All off</button>
+    <button class="btn" id="manage">Devices &amp; settings</button>
+  </header>
+
+  <div class="banner" id="banner" hidden></div>
+
+  <section class="top">
+    <div class="kpi"><div class="label">Live power</div><div class="value" id="kPower">–</div></div>
+    <div class="kpi"><div class="label">Energy today</div><div class="value" id="kToday">–</div></div>
+    <div class="kpi"><div class="label">Switched on</div><div class="value" id="kOn">–</div></div>
+    <div class="ranges">
+      <div class="row"><span class="lbl">Power</span>
+        <div class="seg" id="powerRange">
+          <button data-v="15">15 min</button><button data-v="60" aria-pressed="true">1 h</button>
+          <button data-v="360">6 h</button><button data-v="1440">24 h</button><button data-v="10080">7 d</button>
+        </div>
+      </div>
+      <div class="row"><span class="lbl">Daily energy</span>
+        <div class="seg" id="energyRange">
+          <button data-v="7">7 d</button><button data-v="14" aria-pressed="true">14 d</button><button data-v="30">30 d</button>
+        </div>
+        <span class="hint">Applies to every card</span>
+      </div>
+    </div>
+  </section>
+
+  <div class="scroller"><div class="grid" id="grid"></div></div>
+
+  <div class="foot">
+    <span id="footPower">Power charts: last 1 h · each scaled to its own maximum</span>
+    <span id="footEnergy"></span>
+    <span style="margin-left:auto">Drag a card onto another to move it · or focus its ⋮⋮ handle and use the arrow keys</span>
+  </div>
+  <div class="sr" aria-live="polite" id="live"></div>
+</div>
+<div class="tip" id="tip"></div>
+
+<template id="cardTpl">
+  <article class="card" draggable="true">
+    <div class="c-head">
+      <button type="button" class="grip" title="Drag to move · arrow keys">
+        <svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true" fill="currentColor"><circle cx="2" cy="2" r="1.3"/><circle cx="6" cy="2" r="1.3"/><circle cx="2" cy="7" r="1.3"/><circle cx="6" cy="7" r="1.3"/><circle cx="2" cy="12" r="1.3"/><circle cx="6" cy="12" r="1.3"/></svg>
+      </button>
+      <div class="c-title"><div class="c-name"></div><div class="c-host"></div></div>
+      <button type="button" class="toggle" role="switch" aria-checked="false"></button>
+    </div>
+    <div class="c-live"><div class="c-pw"></div><span class="c-state"><span class="dot"></span><span class="st"></span></span></div>
+    <div class="c-today"></div>
+    <div class="c-err" hidden></div>
+    <div class="c-chart first">
+      <div class="t"><span>Power</span><span class="pmax"></span></div>
+      <svg class="p-svg" viewBox="0 0 240 110" preserveAspectRatio="none" role="img">
+        <line class="gl" x1="0" x2="240" y1="2" y2="2"/><line class="ax" x1="0" x2="240" y1="110" y2="110"/>
+        <path class="ink-area"/><path class="ink-line"/>
+        <line class="hover-x" x1="0" x2="0" y1="0" y2="110" stroke="var(--text-3)" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" visibility="hidden"/>
+      </svg>
+    </div>
+    <div class="c-chart">
+      <div class="t"><span>Daily</span><span class="esum"></span></div>
+      <svg class="e-svg" viewBox="0 0 240 110" preserveAspectRatio="none" role="img">
+        <line class="ax" x1="0" x2="240" y1="110" y2="110"/><path class="ink-bar"/>
+      </svg>
+    </div>
+  </article>
+</template>
+
+<dialog id="dlg">
+  <div class="dh"><h3>Devices &amp; settings</h3><div class="spacer"></div><button class="btn" id="dlgClose">Close</button></div>
+  <div class="db">
+    <div><h4>Devices</h4><div class="devlist" id="devList"></div></div>
+    <div>
+      <h4 id="formTitle">Add a MINI-1GSP</h4>
+      <form class="f" id="devForm" autocomplete="off">
+        <label>Name<input name="name" placeholder="Water heater" required></label>
+        <label>IP address or hostname<input name="host" placeholder="192.168.1.50" required></label>
+        <label>User<input name="user" value="admin"></label>
+        <label>Password<input name="password" type="password" placeholder="blank if none / unchanged"></label>
+        <label>Channel<input name="channel" type="number" min="1" value="1"></label>
+        <input type="hidden" name="id">
+        <div class="full"><button class="btn primary" type="submit">Save device</button><button class="btn" type="button" id="formReset">Clear</button><span class="msg" id="formMsg"></span></div>
+      </form>
+    </div>
+    <div>
+      <h4>Tariff &amp; polling</h4>
+      <form class="f" id="setForm">
+        <label>Price per kWh<input name="price_per_kwh" type="number" step="0.0001" min="0"></label>
+        <label>Currency symbol<input name="currency" maxlength="4"></label>
+        <label>Poll every (seconds, min 1)<input name="poll_seconds" type="number" min="1" step="0.5"></label>
+        <div style="display:flex;align-items:end"><button class="btn primary" type="submit">Save settings</button></div>
+      </form>
+    </div>
+  </div>
+</dialog>
+
+<script>
+(() => {
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const W = 240, H = 110;
+
+let api, state = null, powerMinutes = 60, energyDays = 14;
+let powerData = {}, powerStep = 15, energyData = {};
+const cards = new Map(); // id -> { el, refs }
+let order = [];          // device ids in display order
+let dragId = null;
+
+/* ---------------- API (real server, or in-browser demo when opened as a file) ---------------- */
+const realApi = {
+  async get(p) { const r = await fetch(p, {cache: "no-store"}); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); },
+  async send(method, p, body) {
+    const r = await fetch(p, {method, headers: {"Content-Type": "application/json"}, body: body ? JSON.stringify(body) : undefined});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    return j;
+  },
+};
+
+function makeDemoApi() {
+  const defs = [["Water heater","heater",1800],["Garage fridge","fridge",140],["Pool pump","pump",750],["Living room lamp","lamp",60],
+    ["TV + soundbar","tv",110],["Dishwasher","cycle",1900],["Washing machine","cycle",2100],["Dryer","cycle",2600],["Kitchen fridge","fridge",160],
+    ["Chest freezer","fridge",90],["Office desk","desk",180],["Server rack","flat",210],["EV charger","ev",3500],["Heat pump","heater",1200],
+    ["Bathroom heater","heater",900],["Porch lights","lamp",40],["Garden pump","pump",400],["Aquarium","flat",65],["Coffee machine","coffee",1300],["Bedroom AC","heater",950]]
+    .map(([name, kind, rated], k) => ({id: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), name, kind, rated, k, on: k !== 2 && k !== 15, offline: k === 16}));
+  const settings = {poll_seconds: 1, price_per_kwh: 0.15, currency: "$"};
+  const rnd = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
+  const pw = (d, t) => {
+    const dt = new Date(t), h = dt.getHours() + dt.getMinutes() / 60, r = d.rated, m = Math.floor(t / 6e4);
+    switch (d.kind) {
+      case "heater": return rnd(m, d.k) < ((h >= 6 && h < 9) || (h >= 17 && h < 23) ? .75 : .25) ? r : r * .02;
+      case "fridge": return Math.floor((t / 1000 + d.k * 97) / 600) % 3 === 0 ? r : 4;
+      case "pump": return h >= 9 && h < 17 ? r : 1.5;
+      case "lamp": return h >= 17.5 || h < .5 ? r : .5;
+      case "tv": return h >= 19 && h < 23 ? r : 4;
+      case "cycle": return Math.floor((t / 1000 + d.k * 1111) / 3600) % 6 === 0 ? (rnd(m, d.k) < .3 ? r : 120) : 1.5;
+      case "desk": return r * (h >= 8 && h < 18 ? .7 : .05);
+      case "ev": return h >= 1 && h < 6 ? r : 0;
+      case "coffee": return Math.floor(t / 6e4 + d.k * 13) % 240 < 3 ? r : 2;
+      default: return r + (rnd(Math.floor(t / 1000), d.k) - .5) * 8;
+    }
+  };
+  const now = () => Date.now();
+  const live = d => d.on ? pw(d, now()) : 0;
+  const dayKwh = (d, s, e) => { let x = 0; for (let t = s; t < e; t += 3e5) x += pw(d, t) * 300 / 3.6e6; return x; };
+  const sod = () => { const s = new Date(); s.setHours(0,0,0,0); return s.getTime(); };
+  return {
+    async get(p) {
+      const q = new URLSearchParams(p.split("?")[1] || "");
+      if (p.startsWith("/api/state")) return {demo: true, settings, server_time: now() / 1000, devices: defs.map(d => {
+        const w = d.offline ? null : live(d);
+        return {id: d.id, name: d.name, host: "192.168.1." + (41 + d.k), channel: 1, online: !d.offline, on: d.on, power_w: w,
+          voltage: 230, current: (w || 0) / 230, total_kwh: 100 + d.k * 40, today_kwh: dayKwh(d, sod(), now()),
+          error: d.offline ? "unreachable (timed out)" : null};
+      })};
+      if (p.startsWith("/api/power")) {
+        const mins = +q.get("minutes"), since = now() - mins * 6e4, step = mins * 6e4 / 240, series = {};
+        defs.forEach(d => { series[d.id] = []; for (let i = 0; i < 240; i++) { const t = since + (i + .5) * step;
+          if (d.offline && t > now() - 22 * 6e4) break;
+          series[d.id].push([t / 1000, (!d.on && t > now() - 6e4) ? 0 : pw(d, t)]); } });
+        return {series, step: step / 1000};
+      }
+      if (p.startsWith("/api/energy")) {
+        const n = +q.get("days"), out = {};
+        defs.forEach(d => { out[d.id] = {}; for (let i = n - 1; i >= 0; i--) { const s = new Date(); s.setHours(0,0,0,0); s.setDate(s.getDate() - i);
+          out[d.id][s.toLocaleDateString("en-CA")] = dayKwh(d, s.getTime(), Math.min(now(), s.getTime() + 864e5)); } });
+        return {days: out};
+      }
+    },
+    async send(method, p, body) {
+      const m = p.match(/^\/api\/devices\/([^/]+)\/switch$/);
+      if (m) { const d = defs.find(x => x.id === decodeURIComponent(m[1])); if (d.offline) throw new Error("unreachable (timed out)");
+        d.on = body.on === "toggle" ? !d.on : !!body.on; return {on: d.on}; }
+      if (p === "/api/all") { defs.forEach(d => { if (!d.offline) d.on = !!body.on; }); return {}; }
+      if (p === "/api/order") { const pos = new Map(body.ids.map((id, i) => [id, i])); defs.sort((a, b) => pos.get(a.id) - pos.get(b.id)); return {}; }
+      if (p === "/api/settings") { Object.assign(settings, {price_per_kwh: +body.price_per_kwh, currency: body.currency, poll_seconds: Math.max(1, +body.poll_seconds)}); return {}; }
+      throw new Error("Not available in the preview — run server.py");
+    },
+  };
+}
+
+/* ---------------- formatting ---------------- */
+const fmtW = w => w == null ? "–" : w >= 1000 ? (w / 1000).toFixed(2) + " kW" : Math.round(w) + " W";
+const partsW = w => w == null ? ["–", ""] : w >= 1000 ? [(w / 1000).toFixed(2), "kW"] : [String(Math.round(w)), "W"];
+const fmtKwh = k => k == null ? "–" : k < 10 ? k.toFixed(2) : k < 100 ? k.toFixed(1) : Math.round(k).toLocaleString();
+const money = v => (state?.settings.currency || "$") + (v || 0).toFixed(2);
+const fmtAxis = w => w >= 1000 ? +(w / 1000).toFixed(2) + " kW" : +w.toFixed(1) + " W";
+const niceMax = v => { if (!(v > 0)) return 1; const p = 10 ** Math.floor(Math.log10(v)), n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p; };
+const rangeLabel = m => ({15: "15 min", 60: "1 h", 360: "6 h", 1440: "24 h", 10080: "7 d"})[m] || m + " min";
+const dayKey = i => { const d = new Date(); d.setHours(12,0,0,0); d.setDate(d.getDate() - i); return d.toLocaleDateString("en-CA"); };
+const dayLabel = k => new Date(k + "T12:00").toLocaleDateString(undefined, {month: "short", day: "numeric"});
+const say = t => { $("#live").textContent = t; };
+
+/* ---------------- grid & cards ---------------- */
+function columns() { const n = order.length; return n <= 6 ? Math.max(1, n) : Math.min(10, Math.ceil(n / 2)); }
+function layoutGrid() { $("#grid").style.gridTemplateColumns = `repeat(${columns()}, minmax(150px, 1fr))`; }
+
+function makeCard(d) {
+  const el = $("#cardTpl").content.firstElementChild.cloneNode(true);
+  el.dataset.id = d.id;
+  const r = {
+    name: $(".c-name", el), host: $(".c-host", el), toggle: $(".toggle", el), grip: $(".grip", el), pw: $(".c-pw", el),
+    st: $(".st", el), today: $(".c-today", el), err: $(".c-err", el), pmax: $(".pmax", el), esum: $(".esum", el),
+    pSvg: $(".p-svg", el), area: $(".ink-area", el), line: $(".ink-line", el), hx: $(".hover-x", el), eSvg: $(".e-svg", el), bars: $(".ink-bar", el),
+  };
+  r.toggle.addEventListener("click", e => { e.stopPropagation(); toggle(d.id, r.toggle); });
+  r.grip.addEventListener("keydown", e => {
+    const step = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns(), ArrowDown: columns()}[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const a = order.indexOf(d.id), b = Math.max(0, Math.min(order.length - 1, a + step));
+    if (a === b) return;
+    order.splice(a, 1); order.splice(b, 0, d.id);
+    placeCards(); saveOrder(); r.grip.focus();
+    say(`${cards.get(d.id).name} moved to position ${b + 1} of ${order.length}`);
+  });
+  // drag & drop
+  el.addEventListener("dragstart", e => {
+    dragId = d.id; e.dataTransfer.effectAllowed = "move";
+    try { e.dataTransfer.setData("text/plain", d.id); } catch {}
+    document.body.classList.add("dragging");
+    requestAnimationFrame(() => el.classList.add("drag-src"));
+  });
+  el.addEventListener("dragover", e => {
+    if (!dragId || dragId === d.id) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = "move";
+    document.querySelectorAll(".drop-target").forEach(x => x !== el && x.classList.remove("drop-target"));
+    el.classList.add("drop-target");
+  });
+  el.addEventListener("dragleave", e => { if (!el.contains(e.relatedTarget)) el.classList.remove("drop-target"); });
+  el.addEventListener("drop", e => {
+    e.preventDefault(); el.classList.remove("drop-target");
+    if (!dragId || dragId === d.id) return;
+    const a = order.indexOf(dragId); order.splice(a, 1);
+    const b = order.indexOf(d.id); order.splice(a <= b ? b + 1 : b, 0, dragId);
+    placeCards(); saveOrder();
+  });
+  el.addEventListener("dragend", () => {
+    dragId = null; document.body.classList.remove("dragging");
+    document.querySelectorAll(".drag-src,.drop-target").forEach(x => x.classList.remove("drag-src", "drop-target"));
+  });
+  // chart hover
+  r.pSvg.addEventListener("pointermove", e => hoverPower(d.id, r, e));
+  r.pSvg.addEventListener("pointerleave", () => { hideTip(); r.hx.setAttribute("visibility", "hidden"); });
+  r.eSvg.addEventListener("pointermove", e => hoverEnergy(d.id, r, e));
+  r.eSvg.addEventListener("pointerleave", hideTip);
+  const c = {el, r, name: d.name};
+  cards.set(d.id, c);
+  return c;
+}
+
+function placeCards() {
+  const grid = $("#grid");
+  order.forEach(id => grid.appendChild(cards.get(id).el)); // appendChild moves existing nodes
+  layoutGrid();
+}
+
+let orderTimer, lastOrderChange = 0;
+function saveOrder() {
+  lastOrderChange = performance.now();
+  clearTimeout(orderTimer);
+  orderTimer = setTimeout(() => api.send("POST", "/api/order", {ids: order}).catch(e => say("Couldn't save order: " + e.message)), 300);
+}
+
+function syncCards() {
+  const ids = state.devices.map(d => d.id);
+  // add new, remove gone
+  ids.forEach(id => { if (!cards.has(id)) makeCard(state.devices.find(d => d.id === id)); });
+  [...cards.keys()].forEach(id => { if (!ids.includes(id)) { cards.get(id).el.remove(); cards.delete(id); } });
+  // the server's order wins unless we're mid-drag or have an unsaved local move
+  // the server's order wins, except mid-drag or just after a local move it hasn't saved yet
+  const recentLocalMove = performance.now() - lastOrderChange < 2000;
+  if ((!dragId && !recentLocalMove && ids.join() !== order.join()) || order.length !== ids.length) { order = ids; placeCards(); }
+  const grid = $("#grid");
+  if (!ids.length) { grid.innerHTML = `<div class="empty">No devices yet. Open <b>Devices &amp; settings</b> to add your first MINI-1GSP.</div>`; return; }
+  $(".empty", grid)?.remove();
+  state.devices.forEach(d => updateCard(cards.get(d.id), d));
+}
+
+function updateCard(c, d) {
+  const {el, r} = c; c.name = d.name;
+  const online = !!d.online, on = online && !!d.on;
+  el.classList.toggle("is-on", on);
+  el.classList.toggle("is-off", online && !d.on);
+  el.classList.toggle("is-offline", !online);
+  if (r.name.textContent !== d.name) { r.name.textContent = d.name; r.name.title = d.name; }
+  r.host.textContent = d.host + (d.channel > 1 ? " · ch " + d.channel : "");
+  r.grip.setAttribute("aria-label", `Move ${d.name}: drag, or use arrow keys`);
+  if (!r.toggle.classList.contains("busy")) r.toggle.setAttribute("aria-checked", String(!!d.on));
+  r.toggle.disabled = !online;
+  r.toggle.setAttribute("aria-label", `${d.name}: ${d.on ? "on" : "off"}`);
+  const [v, u] = online ? partsW(d.on ? d.power_w : 0) : ["–", ""];
+  r.pw.innerHTML = `${v}<small>${u}</small>`;
+  r.st.textContent = !online ? "Offline" : d.on ? "On" : "Off";
+  const va = online && d.voltage != null ? ` · ${Math.round(d.voltage)} V · ${(d.current || 0).toFixed(2)} A` : "";
+  r.today.innerHTML = `Today <b>${fmtKwh(d.today_kwh)} kWh</b> · ${money((d.today_kwh || 0) * state.settings.price_per_kwh)}`;
+  r.today.title = `Total ${fmtKwh(d.total_kwh)} kWh${va}`;
+  r.err.hidden = true;
+  const st = $(".c-state", el); st.title = !online && d.error ? d.error : "";
+  r.pSvg.setAttribute("aria-label", `Power for ${d.name}, last ${rangeLabel(powerMinutes)}`);
+  r.eSvg.setAttribute("aria-label", `Daily energy for ${d.name}, last ${energyDays} days`);
+}
+
+/* ---------------- KPIs + header ---------------- */
+function renderTop() {
+  const ds = state.devices;
+  const live = ds.reduce((a, d) => a + (d.online && d.on ? d.power_w || 0 : 0), 0);
+  const today = ds.reduce((a, d) => a + (d.today_kwh || 0), 0);
+  const [pv, pu] = partsW(live);
+  $("#kPower").innerHTML = `${pv}<small>${pu}</small>`;
+  $("#kToday").innerHTML = `${fmtKwh(today)}<small>kWh</small>`;
+  $("#kOn").innerHTML = `${ds.filter(d => d.online && d.on).length}<small>of ${ds.length}</small>`;
+  const offline = ds.filter(d => !d.online).length;
+  $("#sub").textContent = `${ds.length} device${ds.length === 1 ? "" : "s"}${offline ? ` · ${offline} offline` : ""} · updated ${new Date().toLocaleTimeString()}`;
+  if (state.demo) { const b = $("#banner"); b.hidden = false;
+    b.textContent = api === realApi ? "Demo mode — 20 simulated devices. Start server.py without --demo to use your real MINI-1GSPs."
+      : "Preview with simulated data — run server.py on a computer on the same network as your MINI-1GSPs to control them for real."; }
+}
+
+/* ---------------- charts ---------------- */
+function drawPower() {
+  const now = Date.now() / 1000, t0 = now - powerMinutes * 60;
+  const gap = Math.max(powerStep, state.settings.poll_seconds || 1) * 3.5;
+  $("#footPower").textContent = `Power charts: last ${rangeLabel(powerMinutes)} · each scaled to its own maximum`;
+  cards.forEach(({r}, id) => {
+    const pts = (powerData[id] || []).filter(p => p[0] >= t0);
+    const ymax = niceMax(Math.max(10, ...pts.map(p => p[1]) ) * 1.05); // ≥10 W so standby draw doesn't fill the chart
+    r.pmax.textContent = "max " + fmtAxis(ymax);
+    r.ymax = ymax; r.pts = pts; r.t0 = t0; r.t1 = now;
+    if (!pts.length) { r.line.setAttribute("d", ""); r.area.setAttribute("d", ""); return; }
+    const x = t => ((t - t0) / (now - t0)) * W, y = v => H - 2 - (v / ymax) * (H - 6);
+    let line = "", area = "", segStart = null, prev = null, lastX = 0;
+    const close = () => { if (segStart !== null) area += `L${lastX.toFixed(1)},${H}L${segStart.toFixed(1)},${H}Z`; };
+    pts.forEach(([t, v]) => {
+      const px = x(t), py = y(v);
+      if (prev === null || t - prev > gap) { close(); line += `M${px.toFixed(1)},${py.toFixed(1)}`; area += `M${px.toFixed(1)},${py.toFixed(1)}`; segStart = px; }
+      else { line += `L${px.toFixed(1)},${py.toFixed(1)}`; area += `L${px.toFixed(1)},${py.toFixed(1)}`; }
+      prev = t; lastX = px;
+    });
+    close();
+    r.line.setAttribute("d", line); r.area.setAttribute("d", area);
+  });
+}
+
+function drawEnergy() {
+  const keys = []; for (let i = energyDays - 1; i >= 0; i--) keys.push(dayKey(i));
+  $("#footEnergy").textContent = `Daily bars: ${dayLabel(keys[0])} → ${dayLabel(keys[keys.length - 1])}`;
+  const bw = W / keys.length;
+  cards.forEach(({r}, id) => {
+    const vals = keys.map(k => energyData[id]?.[k] || 0);
+    const sum = vals.reduce((a, b) => a + b, 0), max = niceMax(Math.max(...vals) * 1.05);
+    r.esum.textContent = `${fmtKwh(sum)} kWh`;
+    r.days = keys; r.vals = vals;
+    r.bars.setAttribute("d", vals.map((v, i) => {
+      if (v <= 0) return "";
+      const h = Math.max(2, (v / max) * (H - 4)), x0 = i * bw + bw * .16, w = bw * .68, y0 = H - h, rr = Math.min(2.5, h / 2);
+      return `M${x0.toFixed(1)},${H}V${(y0 + rr).toFixed(1)}Q${x0.toFixed(1)},${y0.toFixed(1)} ${(x0 + rr).toFixed(1)},${y0.toFixed(1)}H${(x0 + w - rr).toFixed(1)}Q${(x0 + w).toFixed(1)},${y0.toFixed(1)} ${(x0 + w).toFixed(1)},${(y0 + rr).toFixed(1)}V${H}Z`;
+    }).join(""));
+  });
+}
+
+const tip = $("#tip");
+function showTip(html, e) {
+  tip.innerHTML = html; tip.style.display = "block";
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = e.clientX + 12, y = e.clientY - h - 10;
+  if (x + w > innerWidth - 8) x = e.clientX - w - 12;
+  if (y < 8) y = e.clientY + 16;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+function hideTip() { tip.style.display = "none"; }
+function hoverPower(id, r, e) {
+  if (!r.pts?.length) return;
+  const b = r.pSvg.getBoundingClientRect(), t = r.t0 + ((e.clientX - b.left) / b.width) * (r.t1 - r.t0);
+  let best = r.pts[0]; for (const p of r.pts) if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
+  const px = ((best[0] - r.t0) / (r.t1 - r.t0)) * W;
+  r.hx.setAttribute("x1", px); r.hx.setAttribute("x2", px); r.hx.setAttribute("visibility", "visible");
+  const when = new Date(best[0] * 1000).toLocaleString(undefined, powerMinutes > 1440 ? {weekday: "short", hour: "2-digit", minute: "2-digit"} : {hour: "2-digit", minute: "2-digit", second: powerMinutes <= 60 ? "2-digit" : undefined});
+  showTip(`<span class="t">${esc(when)}</span> · <b>${fmtW(best[1])}</b>`, e);
+}
+function hoverEnergy(id, r, e) {
+  if (!r.days) return;
+  const b = r.eSvg.getBoundingClientRect(), i = Math.max(0, Math.min(r.days.length - 1, Math.floor(((e.clientX - b.left) / b.width) * r.days.length)));
+  const v = r.vals[i];
+  showTip(`<span class="t">${dayLabel(r.days[i])}</span> · <b>${fmtKwh(v)} kWh</b> · ${money(v * state.settings.price_per_kwh)}`, e);
+}
+
+/* ---------------- loading ---------------- */
+async function loadPower() {
+  try { const j = await api.get(`/api/power?minutes=${powerMinutes}`); powerData = j.series || {}; powerStep = j.step || powerMinutes * 60 / 240; } catch { }
+  drawPower();
+}
+async function loadEnergy() {
+  try { energyData = (await api.get(`/api/energy?days=${energyDays}`)).days || {}; } catch { }
+  drawEnergy();
+}
+let inflight = false, failures = 0;
+async function refresh() {
+  if (inflight) return; inflight = true;
+  try {
+    state = await api.get("/api/state"); failures = 0;
+    renderTop(); syncCards();
+  } catch { if (++failures > 2) $("#sub").textContent = "Can't reach the server — retrying…"; }
+  finally { inflight = false; }
+}
+
+async function toggle(id, btn) {
+  if (btn.disabled) return;
+  const want = btn.getAttribute("aria-checked") !== "true";
+  btn.classList.add("busy"); btn.setAttribute("aria-checked", String(want));
+  const card = cards.get(id).el; card.classList.toggle("is-on", want); card.classList.toggle("is-off", !want);
+  try { await api.send("POST", `/api/devices/${encodeURIComponent(id)}/switch`, {on: want}); }
+  catch (err) { btn.setAttribute("aria-checked", String(!want)); say("Couldn't switch: " + err.message); alert("Couldn't switch: " + err.message); }
+  btn.classList.remove("busy"); refresh();
+}
+async function setAll(on) {
+  const b = [$("#allOn"), $("#allOff")]; b.forEach(x => x.disabled = true);
+  try { const res = await api.send("POST", "/api/all", {on});
+    const bad = Object.entries(res || {}).filter(([, v]) => v !== "ok");
+    if (bad.length) say(`${bad.length} device(s) didn't respond`); }
+  catch (e) { alert(e.message); }
+  b.forEach(x => x.disabled = false); refresh();
+}
+$("#allOn").onclick = () => setAll(true);
+$("#allOff").onclick = () => { if (confirm("Switch every device off?")) setAll(false); };
+
+function segment(sel, cb) { $(sel).addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
+  $(sel).querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); cb(+b.dataset.v); }); }
+segment("#powerRange", v => { powerMinutes = v; loadPower(); state && state.devices.forEach(d => updateCard(cards.get(d.id), d)); });
+segment("#energyRange", v => { energyDays = v; loadEnergy(); });
+
+/* ---------------- manage dialog ---------------- */
+const dlg = $("#dlg");
+function renderDevList() {
+  $("#devList").innerHTML = state.devices.length ? state.devices.map(d => `<div class="r" data-id="${esc(d.id)}">
+    <div><div>${esc(d.name)}</div><div class="h">${esc(d.host)} · ch ${d.channel}</div></div><div class="spacer"></div>
+    <button class="btn" data-act="edit">Edit</button><button class="btn danger" data-act="del">Remove</button></div>`).join("")
+    : `<div class="msg">No devices yet.</div>`;
+  const f = $("#setForm"); f.price_per_kwh.value = state.settings.price_per_kwh; f.currency.value = state.settings.currency; f.poll_seconds.value = state.settings.poll_seconds;
+}
+$("#manage").onclick = () => { if (state) { renderDevList(); dlg.showModal(); } };
+$("#dlgClose").onclick = () => dlg.close();
+$("#devList").addEventListener("click", async e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const id = b.closest(".r").dataset.id, d = state.devices.find(x => x.id === id);
+  if (b.dataset.act === "edit") { const f = $("#devForm"); f.name.value = d.name; f.host.value = d.host; f.channel.value = d.channel; f.id.value = d.id; f.password.value = "";
+    $("#formTitle").textContent = "Edit " + d.name; f.name.focus(); }
+  if (b.dataset.act === "del" && confirm(`Remove ${d.name}? Its logged history stays in energy.db.`)) {
+    try { await api.send("DELETE", `/api/devices/${encodeURIComponent(id)}`); await refresh(); renderDevList(); } catch (err) { alert(err.message); } }
+});
+$("#formReset").onclick = () => { const f = $("#devForm"); f.reset(); f.id.value = ""; $("#formTitle").textContent = "Add a MINI-1GSP"; $("#formMsg").textContent = ""; };
+$("#devForm").addEventListener("submit", async e => {
+  e.preventDefault(); $("#formMsg").textContent = "Saving…";
+  try { await api.send("POST", "/api/devices", Object.fromEntries(new FormData(e.target))); $("#formReset").onclick();
+    $("#formMsg").textContent = "Saved."; setTimeout(async () => { await refresh(); renderDevList(); loadPower(); loadEnergy(); }, 1200); }
+  catch (err) { $("#formMsg").textContent = err.message; }
+});
+$("#setForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  try { await api.send("POST", "/api/settings", Object.fromEntries(new FormData(e.target))); await refresh(); dlg.close(); } catch (err) { alert(err.message); }
+});
+
+/* ---------------- start ---------------- */
+async function start() {
+  try { state = await realApi.get("/api/state"); api = realApi; }
+  catch { api = makeDemoApi(); state = await api.get("/api/state"); }
+  renderTop(); syncCards(); loadPower(); loadEnergy();
+  (function tick() { setTimeout(async () => { await refresh(); tick(); }, Math.max(1000, (state?.settings.poll_seconds || 1) * 1000)); })();
+  setInterval(() => { if (!document.hidden) loadPower(); }, 5000);
+  setInterval(() => { if (!document.hidden) loadEnergy(); }, 60000);
+}
+start();
+})();
+</script>
+</body>
+</html>
