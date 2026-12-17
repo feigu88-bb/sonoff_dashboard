@@ -1,0 +1,21 @@
+services:
+  sonoff-dashboard:
+    build: .
+    image: sonoff-dashboard
+    container_name: sonoff-dashboard
+    restart: unless-stopped
+    ports:
+      - "8080:8080"            # open http://<this-computer>:8080
+    environment:
+      TZ: Etc/UTC              # set your time zone, e.g. America/New_York, Europe/London
+      # SONOFF_AUTH: "admin:change-me"   # require a login for the dashboard (recommended)
+      # SONOFF_DEMO: "1"                 # 20 simulated devices instead of your real ones
+    volumes:
+      - sonoff-data:/data      # devices.json + energy.db survive rebuilds and upgrades
+
+    # Linux only: use this instead of "ports" if you add switches by .local name
+    # (e.g. MINI-1GSP.local) rather than by IP address.
+    # network_mode: host
+
+volumes:
+  sonoff-data:

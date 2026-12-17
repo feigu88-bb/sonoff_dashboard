@@ -14,6 +14,9 @@ Standard library only. Python 3.8+.
     python3 server.py                 # use devices.json
     python3 server.py --demo          # 20 simulated devices, no hardware needed
     python3 server.py --port 8080 --auth admin:secret
+
+Settings (devices.json) and history (energy.db) are kept next to this file, or in
+the folder named by SONOFF_DATA_DIR (the Docker image uses /data).
 """
 import argparse
 import base64
@@ -23,6 +26,7 @@ import json
 import os
 import random
 import re
+import signal
 import sqlite3
 import threading
 import time
@@ -31,7 +35,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CONFIG_PATH = os.path.join(HERE, "devices.json")
+DATA_DIR = os.environ.get("SONOFF_DATA_DIR") or HERE
+CONFIG_PATH = os.path.join(DATA_DIR, "devices.json")
 DEFAULT_CONFIG = {
     "poll_seconds": 1,
     "price_per_kwh": 0.15,
@@ -377,7 +382,8 @@ class App:
     def __init__(self, demo=False):
         self.demo = demo
         self.lock = threading.RLock()
-        db_path = os.path.join(HERE, "demo.db" if demo else "energy.db")
+        os.makedirs(DATA_DIR, exist_ok=True)
+        db_path = os.path.join(DATA_DIR, "demo.db" if demo else "energy.db")
         if demo:
             for suffix in ("", "-wal", "-shm"):
                 if os.path.exists(db_path + suffix):
@@ -617,6 +623,16 @@ class App:
         self._save_config()
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        import sys
+        if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            return  # a browser closed its connection: normal, not worth a traceback
+        super().handle_error(request, client_address)
+
+
 def make_handler(app, auth):
     expected = "Basic " + base64.b64encode(auth.encode()).decode() if auth else None
 
@@ -649,6 +665,8 @@ def make_handler(app, auth):
             return json.loads(self.rfile.read(n) or b"{}") if n else {}
 
         def do_GET(self):
+            if self.path == "/healthz":  # for Docker / monitoring; no auth, no device data
+                return self._send(200, {"ok": True})
             if not self._authed():
                 return
             u = urlparse(self.path)
@@ -706,23 +724,32 @@ def make_handler(app, auth):
 
 def main():
     ap = argparse.ArgumentParser(description="SONOFF MINI-1GSP dashboard")
-    ap.add_argument("--host", default="0.0.0.0", help="interface to listen on (default all)")
-    ap.add_argument("--port", type=int, default=8080)
-    ap.add_argument("--demo", action="store_true", help="20 simulated devices, no hardware")
-    ap.add_argument("--auth", help="protect the dashboard with user:password (HTTP basic)")
+    env = os.environ.get
+    ap.add_argument("--host", default=env("SONOFF_HOST", "0.0.0.0"), help="interface to listen on (default all)")
+    ap.add_argument("--port", type=int, default=int(env("SONOFF_PORT", "8080")))
+    ap.add_argument("--demo", action="store_true", default=env("SONOFF_DEMO", "") not in ("", "0", "false"),
+                    help="20 simulated devices, no hardware (or SONOFF_DEMO=1)")
+    ap.add_argument("--auth", default=env("SONOFF_AUTH") or None,
+                    help="protect the dashboard with user:password, HTTP basic (or SONOFF_AUTH)")
     args = ap.parse_args()
 
     app = App(demo=args.demo)
-    srv = ThreadingHTTPServer((args.host, args.port), make_handler(app, args.auth))
-    srv.daemon_threads = True
+    srv = Server((args.host, args.port), make_handler(app, args.auth))
     shown = "localhost" if args.host in ("0.0.0.0", "") else args.host
     print(f"SONOFF dashboard on http://{shown}:{args.port}  "
           f"({'demo mode' if args.demo else str(len(app.devices)) + ' device(s)'}, "
-          f"polling every {app.config['poll_seconds']:g} s)")
+          f"polling every {app.config['poll_seconds']:g} s, data in {DATA_DIR})")
+    def stop(*_):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, stop)  # `docker stop` sends SIGTERM
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        app.store.flush()  # keep the last second of readings
+        app.store.rollup()
+        print("stopped")
 
 
 if __name__ == "__main__":

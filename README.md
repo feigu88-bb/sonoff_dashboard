@@ -29,6 +29,42 @@ Open `http://<computer-ip>:8080` from any phone or PC on your network, then add 
 
 Requirements: Python 3.8 or newer on an always-on machine on the same LAN as the switches, such as a Raspberry Pi, NAS or home server. It needs no pip installs.
 
+## Run it in Docker
+
+```bash
+docker compose up -d --build      # build and start in the background
+docker compose logs -f            # watch the log (Ctrl+C to stop watching)
+```
+
+Open `http://<computer-ip>:8080` and add your switches in the browser. Before the first start, edit `compose.yaml`:
+
+- **`TZ`**: set your time zone, for example `America/New_York` or `Europe/London`. Daily energy totals split at midnight in this zone, so a wrong value shifts every bar.
+- **`SONOFF_AUTH`**: uncomment it to require a login (recommended).
+- To try it without hardware, uncomment **`SONOFF_DEMO: "1"`**.
+
+**Where your data lives:** `devices.json` and `energy.db` are kept in the Docker volume `sonoff-data` (mounted at `/data`), so they survive `docker compose down`, rebuilds and upgrades. `docker compose down -v` deletes them.
+
+```bash
+docker compose cp sonoff-dashboard:/data/devices.json .      # back up your device list
+docker compose cp devices.json sonoff-dashboard:/data/       # restore it, then: docker compose restart
+git pull && docker compose up -d --build                     # upgrade to a newer version
+```
+
+**Networking:** the container reaches your switches by IP address through the host, so the default setup works with no changes. Two cases need host networking instead (`network_mode: host` in `compose.yaml`, in place of `ports`, Linux only):
+- you add switches by `.local` name (such as `MINI-1GSP.local`) instead of by IP
+- your Docker setup blocks containers from reaching the LAN
+
+**Raspberry Pi / NAS:** the image is based on `python:3.12-slim`, which is published for ARM as well as x86, so the same commands work on a Pi 3/4/5.
+
+**Without compose:**
+```bash
+docker build -t sonoff-dashboard .
+docker run -d --name sonoff-dashboard --restart unless-stopped -p 8080:8080 \
+  -e TZ=America/New_York -e SONOFF_AUTH=admin:change-me -v sonoff-data:/data sonoff-dashboard
+```
+
+The image runs as a non-root user and has a health check (`/healthz`), so `docker ps` shows whether the server is answering. `docker stop` shuts it down cleanly and saves the last readings.
+
 ## Device setup
 
 1. Get each MINI-1GSP onto your Wi-Fi (setup AP or the eWeLink app).
@@ -54,7 +90,7 @@ These settings live in `devices.json`:
 | `price_per_kwh`, `currency` | `0.15`, `$` | tariff for the cost figures |
 | `meter_scale` | `100` | divides raw meter values (the MINI-1GSP reports 0.01 W / 0.01 kWh) |
 
-To run it at boot on Linux, put `python3 /path/to/server.py --auth you:pass` in a systemd service, or use `@reboot` in crontab.
+To run it at boot without Docker, put `python3 /path/to/server.py --auth you:pass` in a systemd service, or use `@reboot` in crontab. All options can also be set by environment variable: `SONOFF_PORT`, `SONOFF_HOST`, `SONOFF_AUTH`, `SONOFF_DEMO`, and `SONOFF_DATA_DIR` (where `devices.json` and `energy.db` are kept; default: next to `server.py`).
 
 ## How the page and the server fit together
 
@@ -95,3 +131,4 @@ A banner appears only when live data isn't available. That covers three cases: t
 - `server.py`: device polling, SQLite logging, JSON API, and serving the page (standard library only)
 - `index.html`: the dashboard (single file, no external libraries)
 - `devices.example.json`: config template
+- `Dockerfile`, `compose.yaml`, `.dockerignore`: Docker setup

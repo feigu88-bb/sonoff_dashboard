@@ -1,0 +1,5 @@
+.git
+devices.json
+*.db
+*.db-*
+__pycache__/
