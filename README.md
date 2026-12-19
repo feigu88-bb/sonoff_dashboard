@@ -40,7 +40,7 @@ Open `http://<computer-ip>:8080` and add your switches in the browser. Before th
 
 - **`TZ`**: set your time zone, for example `America/New_York` or `Europe/London`. Daily energy totals split at midnight in this zone, so a wrong value shifts every bar.
 - **`SONOFF_AUTH`**: uncomment it to require a login (recommended).
-- To try it without hardware, uncomment **`SONOFF_DEMO: "1"`**.
+- **`SONOFF_DEMO: "1"`** is **on** in this repo, so it starts with 20 simulated devices. Put a `#` in front of that line, then run `docker compose up -d`, to use your real switches.
 
 **Where your data lives:** `devices.json` and `energy.db` are kept in the Docker volume `sonoff-data` (mounted at `/data`), so they survive `docker compose down`, rebuilds and upgrades. `docker compose down -v` deletes them.
 

@@ -9,7 +9,7 @@ services:
     environment:
       TZ: America/Los_Angeles  # Pacific time; daily totals split at local midnight
       # SONOFF_AUTH: "admin:change-me"   # require a login for the dashboard (recommended)
-      # SONOFF_DEMO: "1"                 # 20 simulated devices instead of your real ones
+      SONOFF_DEMO: "1"                   # demo: 20 simulated devices. Comment out (#) to use your real switches
     volumes:
       - sonoff-data:/data      # devices.json + energy.db survive rebuilds and upgrades
 
