@@ -25,7 +25,12 @@ python3 server.py --demo        # start with 20 simulated devices, to try it out
 python3 server.py               # your real devices (creates devices.json on first run)
 ```
 
-**Demo mode** can be switched on and off live in **Devices & settings**, with no restart. Your real switches keep being read and logged while it's on, and their devices and history are kept separate from the demo's (`energy.db` vs `demo.db`). While it's on, real switches can't be added or removed. The choice is saved in `devices.json` and wins over `--demo` / `SONOFF_DEMO`, which only set the mode for the very first start.
+**Demo mode** can be switched on and off live in **Devices & settings**, with no restart.
+- **Your cards stay in place:** same names, order and IP addresses, fed simulated readings and a month of made-up history instead of live data. Each card gets a believable pattern from its name, so a "water heater" cycles at about 1.5 kW and a "fridge" cycles at about 140 W.
+- **Your real switches are never switched while it's on.** Toggles and All on / All off only change the simulated data. The real switches keep being read and logged in the background, and their history (`energy.db`) is kept separate from the demo's (`demo.db`).
+- **You can still add, rename, reorder or remove switches,** and those changes are saved for real.
+- **With no switches set up yet,** demo mode shows 20 sample devices instead, and switches to your own cards as soon as you add one.
+- **The choice is saved** in `devices.json` and wins over `--demo` / `SONOFF_DEMO`, which only set the mode for the very first start.
 
 Open `http://<computer-ip>:8080` from any phone or PC on your network, then add your switches under **Devices & settings**, or edit `devices.json` (see `devices.example.json`). The card order follows the order in that file.
 

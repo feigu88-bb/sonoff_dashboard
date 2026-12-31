@@ -263,11 +263,11 @@ input { font: inherit; padding: 7px 9px; border-radius: 8px; border: 1px solid v
     <div class="demo-row">
       <div>
         <h4 id="demoLabel">Demo mode</h4>
-        <div class="msg" id="demoNote">Show 20 simulated devices instead of your switches. Your switches keep being read and logged while it's on.</div>
+        <div class="msg" id="demoNote">Feed your cards simulated readings and history instead of live ones. Switching a card while it's on doesn't touch the real switch, and your switches keep being read and logged in the background.</div>
       </div>
       <button type="button" class="toggle" role="switch" id="demoSwitch" aria-checked="false" aria-labelledby="demoLabel" aria-describedby="demoNote"></button>
     </div>
-    <div class="locked-note" id="demoLocked" hidden>Demo mode is on, so these are the simulated devices. Turn it off to add, edit or remove your real switches.</div>
+    <div class="locked-note" id="demoLocked" hidden>You haven't added any switches yet, so demo mode is showing 20 sample devices. Add a switch below and demo mode will use your own cards instead.</div>
     <div id="realDevs"><h4>Devices</h4><div class="devlist" id="devList"></div></div>
     <div id="realForm">
       <h4 id="formTitle">Add a MINI-1GSP</h4>
@@ -494,7 +494,9 @@ function saveOrder() {
 function syncCards() {
   const ids = state.devices.map(d => d.id);
   // add new, remove gone
-  ids.forEach(id => { if (!cards.has(id)) makeCard(state.devices.find(d => d.id === id)); });
+  let added = false;
+  ids.forEach(id => { if (!cards.has(id)) { makeCard(state.devices.find(d => d.id === id)); added = true; } });
+  if (added && powerData) { clearTimeout(syncCards.t); syncCards.t = setTimeout(() => { loadPower(); loadEnergy(); }, 600); }  // fill charts for new cards now
   [...cards.keys()].forEach(id => { if (!ids.includes(id)) { cards.get(id).el.remove(); cards.delete(id); } });
   // the server's order wins unless we're mid-drag or have an unsaved local move
   // the server's order wins, except mid-drag or just after a local move it hasn't saved yet
@@ -600,7 +602,9 @@ function renderBanner() {
   let text = null, warn = false;
   if (api !== realApi) text = "Live data isn't available, so this is a preview with simulated data. Start server.py on a computer on the same network as your MINI-1GSPs — this page switches to live data as soon as it answers.";
   else if (failures > 2) { text = "Live data isn't available right now: can't reach server.py. Showing the last values received — retrying every second."; warn = true; }
-  else if (state?.demo) text = "Demo mode is on: these are 20 simulated devices. Turn it off in Devices & settings to see your switches (they're still being read and logged).";
+  else if (state?.demo) text = state.demo_kind === "seats"
+    ? "Demo mode is on. You haven't added any switches yet, so these are 20 sample devices. Add yours in Devices & settings."
+    : "Demo mode is on: your cards are showing simulated readings, and switching them here doesn't touch the real switches. Turn it off in Devices & settings for live data.";
   b.hidden = !text; b.classList.toggle("warn", warn);
   if (text && b.textContent !== text) b.textContent = text;
 }
@@ -725,20 +729,20 @@ function renderDemoSwitch() {
   if (!sw.classList.contains("busy")) sw.setAttribute("aria-checked", String(!!state.demo));
   sw.disabled = !live;
   $("#demoNote").textContent = live
-    ? "Show 20 simulated devices instead of your switches. Your switches keep being read and logged while it's on."
+    ? "Feed your cards simulated readings and history instead of live ones. Switching a card while it's on doesn't touch the real switch, and your switches keep being read and logged in the background."
     : "This preview isn't connected to server.py, so it's always simulated. The switch works when the page is served by server.py.";
-  const locked = live && !!state.demo;
-  $("#demoLocked").hidden = !locked; $("#realDevs").hidden = locked; $("#realForm").hidden = locked;
+  const seats = live && state.demo_kind === "seats";  // demo with no switches set up: sample devices
+  $("#demoLocked").hidden = !seats; $("#realDevs").hidden = seats;
 }
 $("#demoSwitch").addEventListener("click", async () => {
   const sw = $("#demoSwitch"); if (sw.disabled) return;
   const want = sw.getAttribute("aria-checked") !== "true";
   sw.classList.add("busy"); sw.disabled = true; sw.setAttribute("aria-checked", String(want));
-  $("#demoNote").textContent = want ? "Turning on demo mode… the first time takes a few seconds while it makes up a month of history." : "Switching back to your switches…";
+  $("#demoNote").textContent = want ? "Turning on demo mode… the first time takes a few seconds while it makes up a month of history." : "Switching back to live readings…";
   try {
     state = await api.send("POST", "/api/demo", {on: want}); failures = 0;
     renderTop(); syncCards(); loadPower(); loadEnergy(); renderDevList();
-    say(want ? "Demo mode on: showing simulated devices" : "Demo mode off: showing your switches");
+    say(want ? "Demo mode on: cards show simulated readings" : "Demo mode off: cards show live readings");
   } catch (err) { sw.setAttribute("aria-checked", String(!want)); alert("Couldn't switch demo mode: " + err.message); }
   sw.classList.remove("busy"); renderDemoSwitch();
 });

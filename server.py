@@ -30,6 +30,7 @@ import signal
 import sqlite3
 import threading
 import time
+import zlib
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -193,13 +194,39 @@ class Mini1GSP:
             self._drop()
 
 
-class SimDevice:
-    """Fake device for --demo mode."""
+SIM_GUESSES = [  # demo mode: pick a believable load pattern from a switch's name
+    (("heater", "boiler", "radiator", "heat pump", " ac", "air con", "aircon"), ("heater", 1500)),
+    (("fridge", "freezer", "cooler", "wine"), ("fridge", 140)),
+    (("pump", "pool", "well", "sump"), ("pump", 750)),
+    (("lamp", "light", "led", "bulb"), ("lamp", 60)),
+    (("tv", "television", "soundbar", "stereo", "speaker", "console"), ("tv", 110)),
+    (("wash", "dish", "dryer"), ("cycle", 2000)),
+    (("desk", "pc", "computer", "office", "monitor", "printer"), ("desk", 180)),
+    (("ev", "charger", "car", "tesla"), ("ev", 3500)),
+    (("coffee", "kettle", "toaster", "oven", "microwave"), ("coffee", 1300)),
+    (("server", "router", "modem", "nas", "aquarium", "tank"), ("flat", 120)),
+]
+SIM_FALLBACK = [("heater", 1200), ("fridge", 140), ("pump", 600), ("lamp", 60), ("tv", 110),
+                ("cycle", 1800), ("desk", 180), ("flat", 150), ("coffee", 1300)]
 
-    def __init__(self, cfg):
+
+def sim_profile(cfg):
+    if cfg.get("sim"):
+        return tuple(cfg["sim"])
+    name = " " + str(cfg.get("name", "")).lower() + " "
+    for words, prof in SIM_GUESSES:
+        if any(w in name for w in words):
+            return prof
+    return SIM_FALLBACK[zlib.crc32(str(cfg.get("id", "")).encode()) % len(SIM_FALLBACK)]
+
+
+class SimDevice:
+    """Fake device for demo mode: one of the demo seats, or a stand-in for one of your switches."""
+
+    def __init__(self, cfg, start_on=None):
         self.cfg = cfg
-        self.kind, self.rated = cfg.get("sim", ("lamp", 60))
-        self.on = cfg.get("start_on", True)
+        self.kind, self.rated = sim_profile(cfg)
+        self.on = cfg.get("start_on", True) if start_on is None else bool(start_on)
         self.offline = cfg.get("offline", False)
         self.total = random.uniform(40, 600)
         self.last = time.time()
@@ -382,10 +409,14 @@ class DeviceSet:
     """One set of devices (your real switches, or the demo's simulated ones) with its own
     polling threads, live state and history database."""
 
-    def __init__(self, app, sim, store, devlist):
-        self.app, self.sim, self.store, self.list = app, sim, store, devlist
+    def __init__(self, app, sim, store, source):
+        self.app, self.sim, self.store, self._source = app, sim, store, source
         self.devices, self.state, self.bases = {}, {}, {}
         self.lock = threading.RLock()
+
+    @property
+    def list(self):
+        return self._source()
 
     def build(self):
         cfg = self.app.config
@@ -396,7 +427,11 @@ class DeviceSet:
                 if old is not None and old.cfg == d:
                     new[d["id"]] = old
                     continue
-                new[d["id"]] = SimDevice(d) if self.sim else Mini1GSP(d, cfg.get("meter_scale"), cfg.get("timeout_seconds"))
+                if self.sim:  # a stand-in starts in the same on/off state as the real switch, if known
+                    real_on = self.app.real.state.get(d["id"], {}).get("on") if "sim" not in d else None
+                    new[d["id"]] = SimDevice(d, start_on=real_on)
+                else:
+                    new[d["id"]] = Mini1GSP(d, cfg.get("meter_scale"), cfg.get("timeout_seconds"))
             for dev_id, old in self.devices.items():
                 if new.get(dev_id) is not old:
                     old.close()
@@ -427,32 +462,38 @@ class DeviceSet:
             wait = period if fails < 3 else min(30.0, period * 2 ** min(fails - 2, 5))
             time.sleep(max(0.05, wait - (time.time() - t0)))
 
-    def backfill(self):
+    def backfill(self, ids=None):
         """Demo only: 30 days of 1-minute history plus the last hour at full resolution."""
         now = time.time()
         rows_min, rows_raw = [], []
         hour_ago = now - 3600
-        for dev_id, dev in self.devices.items():
-            total = dev.total
-            minute = int((now - 30 * 86400) // 60) * 60
-            while minute < hour_ago:
-                p = max(0.0, dev.power_at(minute))
+        done = []
+        for dev_id, dev in list(self.devices.items()):
+            if ids is not None and dev_id not in ids:
+                continue
+            # the made-up history ends at the meter reading the device is already reporting,
+            # so readings taken while this runs and "today" totals stay consistent
+            m0 = int((now - 30 * 86400) // 60) * 60
+            mins = range(m0, int(hour_ago), 60)
+            secs = [float(m0 + 60 * len(mins)) + i for i in range(int(now - (m0 + 60 * len(mins))))]
+            p_min = [max(0.0, dev.power_at(m)) for m in mins]
+            p_sec = [max(0.0, dev.power_at(t, True if t < now - 300 else dev.on)) for t in secs]
+            total = dev.total - (sum(p_min) * 60 + sum(p_sec)) / 3.6e6
+            for m, p in zip(mins, p_min):
                 total += p * 60 / 3.6e6
-                rows_min.append((dev_id, minute, p, p, total))
-                minute += 60
-            t = float(minute)
-            while t < now:
-                p = max(0.0, dev.power_at(t, True if t < now - 300 else dev.on))
+                rows_min.append((dev_id, m, p, p, total))
+            for t, p in zip(secs, p_sec):
                 total += p / 3.6e6
                 rows_raw.append((dev_id, t, p, total, 1))
-                t += 1
-            dev.total, dev.last = total, now
+            done.append(dev_id)
         with self.store.lock:
             self.store.db.executemany("INSERT INTO minutes VALUES(?,?,?,?,?)", rows_min)
             self.store.db.executemany("INSERT INTO readings VALUES(?,?,?,?,?)", rows_raw)
             self.store.db.commit()
-            self.store.rolled_to = int(hour_ago // 60) * 60
+            self.store.rolled_to = min(self.store.rolled_to or 1e18, int(hour_ago // 60) * 60)
         self.store.rollup()
+        for dev_id in done:
+            self.bases.pop(dev_id, None)  # recompute "today" from the new history
 
     def today_kwh(self, dev_id, total):
         if total is None:
@@ -522,16 +563,22 @@ class DeviceSet:
 
 
 class App:
-    """Runs your real switches all the time. Demo mode adds a set of simulated devices and
-    shows those instead; your real switches keep being read and logged in the background."""
+    """Runs your real switches all the time. Demo mode shows the same cards fed with simulated
+    readings and history (or 20 demo seats if no switches are set up). The real switches keep
+    being read and logged in the background, and are never switched while demo mode is on."""
 
     def __init__(self, demo=False):
         self.lock = threading.RLock()
         os.makedirs(DATA_DIR, exist_ok=True)
         self.config = self._load_config()
-        self.real = DeviceSet(self, False, Store(os.path.join(DATA_DIR, "energy.db")), self.config["devices"])
+        self.real = DeviceSet(self, False, Store(os.path.join(DATA_DIR, "energy.db")), lambda: self.config["devices"])
         self.real.build()
         self.demo_set = None
+        self.seats = [  # demo devices used only while no real switches are set up
+            {"id": re.sub(r"[^a-z0-9]+", "-", n.lower()).strip("-"), "name": n,
+             "host": f"192.168.1.{41 + i}", "channel": 1, "sim": (k, r),
+             "start_on": i not in (2, 15), "offline": i == 16}
+            for i, (n, k, r) in enumerate(DEMO_DEVICES)]
         # a choice saved from the Devices & settings switch wins; --demo / SONOFF_DEMO only set the first-run default
         self.demo = bool(self.config.get("demo_mode", demo))
         if self.demo:
@@ -567,15 +614,21 @@ class App:
             for suffix in ("", "-wal", "-shm"):
                 if os.path.exists(path + suffix):
                     os.remove(path + suffix)
-            devlist = [
-                {"id": re.sub(r"[^a-z0-9]+", "-", n.lower()).strip("-"), "name": n,
-                 "host": f"192.168.1.{41 + i}", "channel": 1, "sim": (k, r),
-                 "start_on": i not in (2, 15), "offline": i == 16}
-                for i, (n, k, r) in enumerate(DEMO_DEVICES)]
-            ds = DeviceSet(self, True, Store(path), devlist)
+            ds = DeviceSet(self, True, Store(path), lambda: self.config["devices"] or self.seats)
             ds.build()
             ds.backfill()
             self.demo_set = ds
+
+    def _sync_demo(self):
+        """After your switches change: give the demo new stand-ins (with history) for added ones."""
+        ds = self.demo_set
+        if ds is None:
+            return
+        before = set(ds.devices)
+        ds.build()
+        added = set(ds.devices) - before
+        if added:
+            ds.backfill(added)
 
     def set_demo(self, on):
         on = bool(on)
@@ -613,6 +666,7 @@ class App:
             "demo": self.demo,
             "settings": {**{k: self.config.get(k) for k in ("poll_seconds", "price_per_kwh", "currency")},
                          "demo_mode": self.demo},
+            "demo_kind": (None if not self.demo else "mirror" if self.config["devices"] else "seats"),
             "devices": self.cur.snapshot_devices(),
             "server_time": time.time(),
         }
@@ -624,15 +678,14 @@ class App:
         return self.cur.switch_all(on)
 
     def upsert_device(self, d):
-        if self.demo:  # demo cards can be renamed for play, in memory only; real switches need demo mode off
-            for dd in self.demo_set.list:
+        if self.demo and not self.config["devices"]:  # renaming a demo seat: in memory only
+            for dd in self.seats:
                 if dd["id"] == d.get("id"):
                     if str(d.get("name") or "").strip():
                         dd["name"] = str(d["name"]).strip()[:80]
                     if str(d.get("host") or "").strip():
                         dd["host"] = str(d["host"]).strip()
                     return dd["id"]
-            raise ValueError("turn off demo mode to add or change your switches")
         d = {k: v for k, v in d.items() if k in ("id", "name", "host", "user", "password", "channel")}
         if not d.get("host"):
             raise ValueError("host is required")
@@ -661,21 +714,22 @@ class App:
                 devs.append(d)
             self._save_config()
         self.real.build()
+        self._sync_demo()
         return d["id"]
 
     def delete_device(self, dev_id):
-        if self.demo:
-            raise ValueError("turn off demo mode to remove your switches")
         with self.lock:
             self.config["devices"][:] = [d for d in self.config["devices"] if d["id"] != dev_id]
             self._save_config()
         self.real.build()
+        self._sync_demo()
 
     def reorder(self, ids):
         with self.lock:
             pos = {i: n for n, i in enumerate(ids)}
-            self.cur.list.sort(key=lambda d: pos.get(d["id"], len(pos)))
-            if not self.demo:
+            lst = self.cur.list
+            lst.sort(key=lambda d: pos.get(d["id"], len(pos)))
+            if lst is self.config["devices"]:  # your own cards (also in demo mode): keep the order
                 self._save_config()
 
     def update_settings(self, s):
