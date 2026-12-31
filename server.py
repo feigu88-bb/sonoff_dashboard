@@ -378,78 +378,63 @@ class Store:
 # App
 # --------------------------------------------------------------------------- #
 
-class App:
-    def __init__(self, demo=False):
-        self.demo = demo
+class DeviceSet:
+    """One set of devices (your real switches, or the demo's simulated ones) with its own
+    polling threads, live state and history database."""
+
+    def __init__(self, app, sim, store, devlist):
+        self.app, self.sim, self.store, self.list = app, sim, store, devlist
+        self.devices, self.state, self.bases = {}, {}, {}
         self.lock = threading.RLock()
-        os.makedirs(DATA_DIR, exist_ok=True)
-        db_path = os.path.join(DATA_DIR, "demo.db" if demo else "energy.db")
-        if demo:
-            for suffix in ("", "-wal", "-shm"):
-                if os.path.exists(db_path + suffix):
-                    os.remove(db_path + suffix)
-        self.store = Store(db_path)
-        self.config = self._load_config()
-        self.devices = {}
-        self.state = {}
-        self.bases = {}  # device -> (date, counter at midnight)
-        self._build_devices()
-        if demo:
-            self._backfill()
-        threading.Thread(target=self._housekeeping, daemon=True).start()
 
-    # config ------------------------------------------------------------- #
-    def _load_config(self):
-        if self.demo:
-            cfg = dict(DEFAULT_CONFIG)
-            cfg["devices"] = [
-                {"id": re.sub(r"[^a-z0-9]+", "-", n.lower()).strip("-"), "name": n,
-                 "host": f"192.168.1.{41 + i}", "channel": 1, "sim": (k, r),
-                 "start_on": i not in (2, 15), "offline": i == 16}
-                for i, (n, k, r) in enumerate(DEMO_DEVICES)]
-            return cfg
-        if not os.path.exists(CONFIG_PATH):
-            with open(CONFIG_PATH, "w") as f:
-                json.dump(DEFAULT_CONFIG, f, indent=2)
-        with open(CONFIG_PATH) as f:
-            return {**DEFAULT_CONFIG, **json.load(f)}
-
-    def _save_config(self):
-        if self.demo:
-            return
-        tmp = CONFIG_PATH + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(self.config, f, indent=2)
-        os.replace(tmp, CONFIG_PATH)
-
-    def _build_devices(self):
+    def build(self):
+        cfg = self.app.config
         with self.lock:
             new = {}
-            for d in self.config["devices"]:
+            for d in self.list:
                 old = self.devices.get(d["id"])
                 if old is not None and old.cfg == d:
                     new[d["id"]] = old
                     continue
-                dev = SimDevice(d) if self.demo else Mini1GSP(d, self.config.get("meter_scale"),
-                                                               self.config.get("timeout_seconds"))
-                new[d["id"]] = dev
+                new[d["id"]] = SimDevice(d) if self.sim else Mini1GSP(d, cfg.get("meter_scale"), cfg.get("timeout_seconds"))
             for dev_id, old in self.devices.items():
                 if new.get(dev_id) is not old:
                     old.close()
+                    if dev_id not in new:
+                        self.state.pop(dev_id, None)
             started = [i for i, dev in new.items() if self.devices.get(i) is not dev]
             self.devices = new
         for dev_id in started:
-            threading.Thread(target=self._poll_device, args=(dev_id, new[dev_id]), daemon=True).start()
+            threading.Thread(target=self._poll, args=(dev_id, new[dev_id]), daemon=True).start()
 
-    def _backfill(self):
+    def _poll(self, dev_id, dev):
+        fails = 0
+        while self.devices.get(dev_id) is dev:
+            t0 = time.time()
+            try:
+                r = dev.read()
+                r.update(online=True, error=None, last_seen=t0, fails=0)
+                self.state[dev_id] = r
+                self.store.add(dev_id, t0, r.get("power_w"), r.get("total_kwh"), r["on"])
+                fails = 0
+            except Exception as e:  # noqa: BLE001 - any failure shows on the card
+                fails += 1
+                prev = self.state.get(dev_id, {})
+                # one missed reply isn't "offline": flag it after 3 in a row
+                self.state[dev_id] = {**prev, "online": fails < 3 and prev.get("online", False),
+                                      "error": str(e)[:120], "fails": fails}
+            period = float(self.app.config.get("poll_seconds", 1))
+            wait = period if fails < 3 else min(30.0, period * 2 ** min(fails - 2, 5))
+            time.sleep(max(0.05, wait - (time.time() - t0)))
+
+    def backfill(self):
         """Demo only: 30 days of 1-minute history plus the last hour at full resolution."""
         now = time.time()
         rows_min, rows_raw = [], []
+        hour_ago = now - 3600
         for dev_id, dev in self.devices.items():
             total = dev.total
-            t0 = int((now - 30 * 86400) // 60) * 60
-            hour_ago = now - 3600
-            minute = t0
+            minute = int((now - 30 * 86400) // 60) * 60
             while minute < hour_ago:
                 p = max(0.0, dev.power_at(minute))
                 total += p * 60 / 3.6e6
@@ -469,41 +454,7 @@ class App:
             self.store.rolled_to = int(hour_ago // 60) * 60
         self.store.rollup()
 
-    # polling ------------------------------------------------------------ #
-    def _poll_device(self, dev_id, dev):
-        fails = 0
-        while self.devices.get(dev_id) is dev:
-            t0 = time.time()
-            try:
-                r = dev.read()
-                r.update(online=True, error=None, last_seen=t0, fails=0)
-                self.state[dev_id] = r
-                self.store.add(dev_id, t0, r.get("power_w"), r.get("total_kwh"), r["on"])
-                fails = 0
-            except Exception as e:  # noqa: BLE001 - any failure shows on the card
-                fails += 1
-                prev = self.state.get(dev_id, {})
-                # one missed reply isn't "offline": flag it after 3 in a row
-                self.state[dev_id] = {**prev, "online": fails < 3 and prev.get("online", False),
-                                      "error": str(e)[:120], "fails": fails}
-            period = float(self.config.get("poll_seconds", 1))
-            wait = period if fails < 3 else min(30.0, period * 2 ** min(fails - 2, 5))
-            time.sleep(max(0.05, wait - (time.time() - t0)))
-
-    def _housekeeping(self):
-        n = 0
-        while True:
-            time.sleep(1)
-            n += 1
-            try:
-                self.store.flush()
-                if n % 30 == 0:
-                    self.store.rollup(prune=(n % 3600 == 0))
-            except Exception as e:  # noqa: BLE001
-                print("storage error:", e)
-
-    # API ---------------------------------------------------------------- #
-    def _today_kwh(self, dev_id, total):
+    def today_kwh(self, dev_id, total):
         if total is None:
             return 0.0
         today = datetime.now().strftime("%Y-%m-%d")
@@ -517,25 +468,23 @@ class App:
             return 0.0
         return total - base
 
-    def snapshot(self):
+    def snapshot_devices(self):
         devs = []
-        for d in self.config["devices"]:
+        for d in list(self.list):
             s = self.state.get(d["id"], {})
+            online = s.get("online", False)
+            # offline = 3 missed replies in a row; before that a new device is still connecting
+            status = "online" if online else ("offline" if s.get("fails", 0) >= 3 else "connecting")
             devs.append({
                 "id": d["id"], "name": d.get("name") or d["id"], "host": d.get("host", ""),
                 "channel": d.get("channel", 1),
-                "online": s.get("online", False), "on": s.get("on"),
+                "online": online, "status": status, "on": s.get("on"),
                 "power_w": s.get("power_w"), "total_kwh": s.get("total_kwh"),
                 "voltage": s.get("voltage"), "current": s.get("current"),
-                "today_kwh": self._today_kwh(d["id"], s.get("total_kwh")),
+                "today_kwh": self.today_kwh(d["id"], s.get("total_kwh")),
                 "error": s.get("error"), "last_seen": s.get("last_seen"),
             })
-        return {
-            "demo": self.demo,
-            "settings": {k: self.config.get(k) for k in ("poll_seconds", "price_per_kwh", "currency")},
-            "devices": devs,
-            "server_time": time.time(),
-        }
+        return devs
 
     def switch(self, dev_id, on):
         dev = self.devices.get(dev_id)
@@ -571,7 +520,119 @@ class App:
             t.join(10)
         return results
 
+
+class App:
+    """Runs your real switches all the time. Demo mode adds a set of simulated devices and
+    shows those instead; your real switches keep being read and logged in the background."""
+
+    def __init__(self, demo=False):
+        self.lock = threading.RLock()
+        os.makedirs(DATA_DIR, exist_ok=True)
+        self.config = self._load_config()
+        self.real = DeviceSet(self, False, Store(os.path.join(DATA_DIR, "energy.db")), self.config["devices"])
+        self.real.build()
+        self.demo_set = None
+        # a choice saved from the Devices & settings switch wins; --demo / SONOFF_DEMO only set the first-run default
+        self.demo = bool(self.config.get("demo_mode", demo))
+        if self.demo:
+            self._ensure_demo()
+        threading.Thread(target=self._housekeeping, daemon=True).start()
+
+    @property
+    def cur(self):
+        return self.demo_set if self.demo else self.real
+
+    # config ------------------------------------------------------------- #
+    def _load_config(self):
+        if not os.path.exists(CONFIG_PATH):
+            with open(CONFIG_PATH, "w") as f:
+                json.dump({k: v for k, v in DEFAULT_CONFIG.items()}, f, indent=2)
+        with open(CONFIG_PATH) as f:
+            cfg = {**DEFAULT_CONFIG, **json.load(f)}
+        cfg["devices"] = list(cfg.get("devices") or [])
+        return cfg
+
+    def _save_config(self):
+        tmp = CONFIG_PATH + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(self.config, f, indent=2)
+        os.replace(tmp, CONFIG_PATH)
+
+    def _ensure_demo(self):
+        """Create the simulated devices (once per run) with a fresh month of made-up history."""
+        with self.lock:
+            if self.demo_set is not None:
+                return
+            path = os.path.join(DATA_DIR, "demo.db")
+            for suffix in ("", "-wal", "-shm"):
+                if os.path.exists(path + suffix):
+                    os.remove(path + suffix)
+            devlist = [
+                {"id": re.sub(r"[^a-z0-9]+", "-", n.lower()).strip("-"), "name": n,
+                 "host": f"192.168.1.{41 + i}", "channel": 1, "sim": (k, r),
+                 "start_on": i not in (2, 15), "offline": i == 16}
+                for i, (n, k, r) in enumerate(DEMO_DEVICES)]
+            ds = DeviceSet(self, True, Store(path), devlist)
+            ds.build()
+            ds.backfill()
+            self.demo_set = ds
+
+    def set_demo(self, on):
+        on = bool(on)
+        if on:
+            self._ensure_demo()
+        with self.lock:
+            self.demo = on
+            self.config["demo_mode"] = on
+            self._save_config()
+
+    def _housekeeping(self):
+        n = 0
+        while True:
+            time.sleep(1)
+            n += 1
+            for ds in (self.real, self.demo_set):
+                if ds is None:
+                    continue
+                try:
+                    ds.store.flush()
+                    if n % 30 == 0:
+                        ds.store.rollup(prune=(n % 3600 == 0))
+                except Exception as e:  # noqa: BLE001
+                    print("storage error:", e)
+
+    def flush_all(self):
+        for ds in (self.real, self.demo_set):
+            if ds is not None:
+                ds.store.flush()
+                ds.store.rollup()
+
+    # API ---------------------------------------------------------------- #
+    def snapshot(self):
+        return {
+            "demo": self.demo,
+            "settings": {**{k: self.config.get(k) for k in ("poll_seconds", "price_per_kwh", "currency")},
+                         "demo_mode": self.demo},
+            "devices": self.cur.snapshot_devices(),
+            "server_time": time.time(),
+        }
+
+    def switch(self, dev_id, on):
+        return self.cur.switch(dev_id, on)
+
+    def switch_all(self, on):
+        return self.cur.switch_all(on)
+
     def upsert_device(self, d):
+        if self.demo:  # demo cards can be renamed for play, in memory only; real switches need demo mode off
+            for dd in self.demo_set.list:
+                if dd["id"] == d.get("id"):
+                    if str(d.get("name") or "").strip():
+                        dd["name"] = str(d["name"]).strip()[:80]
+                    if str(d.get("host") or "").strip():
+                        dd["host"] = str(d["host"]).strip()
+                    return dd["id"]
+            raise ValueError("turn off demo mode to add or change your switches")
         d = {k: v for k, v in d.items() if k in ("id", "name", "host", "user", "password", "channel")}
         if not d.get("host"):
             raise ValueError("host is required")
@@ -599,21 +660,23 @@ class App:
                 d.setdefault("channel", 1)
                 devs.append(d)
             self._save_config()
-        self._build_devices()
+        self.real.build()
         return d["id"]
 
     def delete_device(self, dev_id):
+        if self.demo:
+            raise ValueError("turn off demo mode to remove your switches")
         with self.lock:
-            self.config["devices"] = [d for d in self.config["devices"] if d["id"] != dev_id]
-            self.state.pop(dev_id, None)
+            self.config["devices"][:] = [d for d in self.config["devices"] if d["id"] != dev_id]
             self._save_config()
-        self._build_devices()
+        self.real.build()
 
     def reorder(self, ids):
         with self.lock:
             pos = {i: n for n, i in enumerate(ids)}
-            self.config["devices"].sort(key=lambda d: pos.get(d["id"], len(pos)))
-            self._save_config()
+            self.cur.list.sort(key=lambda d: pos.get(d["id"], len(pos)))
+            if not self.demo:
+                self._save_config()
 
     def update_settings(self, s):
         for k, cast in (("price_per_kwh", float), ("currency", str), ("poll_seconds", float)):
@@ -621,6 +684,8 @@ class App:
                 self.config[k] = cast(s[k])
         self.config["poll_seconds"] = max(1.0, self.config["poll_seconds"])
         self._save_config()
+        if "demo_mode" in s:
+            self.set_demo(s["demo_mode"] in (True, 1, "1", "true", "on"))
 
 
 class Server(ThreadingHTTPServer):
@@ -678,11 +743,11 @@ def make_handler(app, auth):
                 return self._send(200, app.snapshot())
             if u.path == "/api/power":
                 minutes = max(1.0, float(q.get("minutes", ["60"])[0]))
-                series, step = app.store.power_series(time.time() - minutes * 60)
+                series, step = app.cur.store.power_series(time.time() - minutes * 60)
                 return self._send(200, {"series": series, "step": step})
             if u.path == "/api/energy":
                 days = max(1, min(366, int(q.get("days", ["14"])[0])))
-                return self._send(200, {"days": app.store.daily_energy(days)})
+                return self._send(200, {"days": app.cur.store.daily_energy(days)})
             self._send(404, {"error": "not found"})
 
         def do_POST(self):
@@ -701,6 +766,9 @@ def make_handler(app, auth):
                 if path == "/api/order":
                     app.reorder([str(i) for i in body.get("ids", [])])
                     return self._send(200, {"ok": True})
+                if path == "/api/demo":
+                    app.set_demo(bool(body.get("on")))
+                    return self._send(200, app.snapshot())
                 if path == "/api/settings":
                     app.update_settings(body)
                     return self._send(200, {"ok": True})
@@ -715,7 +783,10 @@ def make_handler(app, auth):
                 return
             m = re.fullmatch(r"/api/devices/([^/]+)", urlparse(self.path).path)
             if m:
-                app.delete_device(m.group(1))
+                try:
+                    app.delete_device(m.group(1))
+                except Exception as e:  # noqa: BLE001
+                    return self._send(409, {"error": str(e)})
                 return self._send(200, {"ok": True})
             self._send(404, {"error": "not found"})
 
@@ -737,7 +808,7 @@ def main():
     srv = Server((args.host, args.port), make_handler(app, args.auth))
     shown = "localhost" if args.host in ("0.0.0.0", "") else args.host
     print(f"SONOFF dashboard on http://{shown}:{args.port}  "
-          f"({'demo mode' if args.demo else str(len(app.devices)) + ' device(s)'}, "
+          f"({'demo mode, ' if app.demo else ''}{len(app.real.list)} real device(s), "
           f"polling every {app.config['poll_seconds']:g} s, data in {DATA_DIR})")
     def stop(*_):
         raise KeyboardInterrupt
@@ -747,8 +818,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        app.store.flush()  # keep the last second of readings
-        app.store.rollup()
+        app.flush_all()  # keep the last second of readings
         print("stopped")
 
 

@@ -12,7 +12,7 @@ This is a local web dashboard for controlling up to 20 or more SONOFF MINI-1GSP 
 
   Hover a chart to see the exact reading at that point. Hover a card's "Today" line for lifetime kWh, volts and amps.
 - **Updates every second.** Status comes from the switches themselves, so a press of the physical button or a wall switch shows up within about 1–2 s.
-- **Shows state at a glance:** cards that are on have a slow green pulse, cards that are off have a red outline, and offline switches are grey.
+- **Shows state at a glance:** cards that are on have a slow green pulse and cards that are off have a red outline. A switch that stops answering for 3 seconds shows **Device offline**, in grey, and a newly added one shows "Connecting…" until its first reply. Hover "Device offline" to see the error.
 - **Lets you arrange the cards.** Drag a card onto another to move it, or focus its ⋮⋮ handle and use ← → (one place) or ↑ ↓ (one row). The order is saved on the server, so it's the same on every screen.
 - Shows live power, energy today and the count of switches on across the top, with shared ranges for every card: power 15 min to 7 d, daily energy 7, 14 or 30 d.
 - Has **All on / All off** buttons, and lets you add, edit or remove devices and set the tariff from the browser.
@@ -21,9 +21,11 @@ This is a local web dashboard for controlling up to 20 or more SONOFF MINI-1GSP 
 ## Quick start
 
 ```bash
-python3 server.py --demo        # 20 simulated devices, to try it out
+python3 server.py --demo        # start with 20 simulated devices, to try it out
 python3 server.py               # your real devices (creates devices.json on first run)
 ```
+
+**Demo mode** can be switched on and off live in **Devices & settings**, with no restart. Your real switches keep being read and logged while it's on, and their devices and history are kept separate from the demo's (`energy.db` vs `demo.db`). While it's on, real switches can't be added or removed. The choice is saved in `devices.json` and wins over `--demo` / `SONOFF_DEMO`, which only set the mode for the very first start.
 
 Open `http://<computer-ip>:8080` from any phone or PC on your network, then add your switches under **Devices & settings**, or edit `devices.json` (see `devices.example.json`). The card order follows the order in that file.
 
@@ -40,7 +42,7 @@ Open `http://<computer-ip>:8080` and add your switches in the browser. Before th
 
 - **`TZ`**: set your time zone, for example `America/New_York` or `Europe/London`. Daily energy totals split at midnight in this zone, so a wrong value shifts every bar.
 - **`SONOFF_AUTH`**: uncomment it to require a login (recommended).
-- **`SONOFF_DEMO: "1"`** is **on** in this repo, so it starts with 20 simulated devices. Put a `#` in front of that line, then run `docker compose up -d`, to use your real switches.
+- **`SONOFF_DEMO: "1"`** is **on** in this repo, so the first start shows 20 simulated devices. Switch demo mode off (or on) any time in **Devices & settings**. That choice is saved and wins over `SONOFF_DEMO` from then on.
 
 **Where your data lives:** `devices.json` and `energy.db` are kept in the Docker volume `sonoff-data` (mounted at `/data`), so they survive `docker compose down`, rebuilds and upgrades. `docker compose down -v` deletes them.
 
@@ -50,9 +52,9 @@ docker compose cp devices.json sonoff-dashboard:/data/       # restore it, then:
 git pull && docker compose up -d --build                     # upgrade to a newer version
 ```
 
-**Networking:** the container reaches your switches by IP address through the host, so the default setup works with no changes. Two cases need host networking instead (`network_mode: host` in `compose.yaml`, in place of `ports`, Linux only):
-- you add switches by `.local` name (such as `MINI-1GSP.local`) instead of by IP
-- your Docker setup blocks containers from reaching the LAN
+**Networking:** the container reaches your switches by IP address through the host, so the default setup works with no changes. Add switches by **IP address**: `.local` names such as `MINI-1GSP.local` don't resolve inside the container, even with host networking. If your Docker setup blocks containers from reaching the LAN, use `network_mode: host` in `compose.yaml` in place of `ports` (Linux only).
+
+**Running a second copy** (for example a demo next to your real one): copy the whole folder, add a `.env` file containing `HOST_PORT=8081` to the copy, and run `docker compose up -d --build` there. Each folder is its own Compose project with its own container and data volume, and the copy is served on port 8081. Don't point two copies at the same real switches, because that doubles the load on them. Use `SONOFF_DEMO: "1"` or other switches in the copy instead.
 
 **Raspberry Pi / NAS:** the image is based on `python:3.12-slim`, which is published for ARM as well as x86, so the same commands work on a Pi 3/4/5.
 

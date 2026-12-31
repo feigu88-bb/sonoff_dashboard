@@ -12,7 +12,7 @@ try { const t = localStorage.getItem("sonoff-theme"); if (t) document.documentEl
   --bg: #f6f6f4; --surface: #ffffff; --surface-2: #f0f0ee; --border: #e3e3df;
   --text: #191919; --text-2: #666666; --text-3: #767676; --grid: #ececec; --axis: #d6d6d2;
   --accent: #257de0; --accent-fill: rgba(37,125,224,.12); --muted-ink: #a3a3a3;
-  --on: #0aac23; --off: #9a9a9a; --critical: #dc3c3d;
+  --on: #0aac23; --off: #9a9a9a; --critical: #dc3c3d; --critical-text: #b42828;
   --ring-on: #7fcf8c; --ring-off: #e8898a; --glow: 10,172,35;
 }
 /* dark: follows the system unless the theme button picked one (data-theme on <html>) */
@@ -22,7 +22,7 @@ try { const t = localStorage.getItem("sonoff-theme"); if (t) document.documentEl
     --bg: #111111; --surface: #191919; --surface-2: #232323; --border: #2e2e2e;
     --text: #efefef; --text-2: #a3a3a3; --text-3: #8c8c8c; --grid: #2a2a2a; --axis: #3a3a3a;
     --accent: #338ced; --accent-fill: rgba(51,140,237,.16); --muted-ink: #5e5e5e;
-    --off: #6b6b6b; --ring-on: #2f8a3e; --ring-off: #a84a4b;
+    --off: #6b6b6b; --ring-on: #2f8a3e; --ring-off: #a84a4b; --critical-text: #f08283;
   }
 }
 :root[data-theme="dark"] {
@@ -30,9 +30,10 @@ try { const t = localStorage.getItem("sonoff-theme"); if (t) document.documentEl
     --bg: #111111; --surface: #191919; --surface-2: #232323; --border: #2e2e2e;
     --text: #efefef; --text-2: #a3a3a3; --text-3: #8c8c8c; --grid: #2a2a2a; --axis: #3a3a3a;
     --accent: #338ced; --accent-fill: rgba(51,140,237,.16); --muted-ink: #5e5e5e;
-    --off: #6b6b6b; --ring-on: #2f8a3e; --ring-off: #a84a4b;
+    --off: #6b6b6b; --ring-on: #2f8a3e; --ring-off: #a84a4b; --critical-text: #f08283;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--text);
   font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 .wrap { max-width: 1920px; margin: 0 auto; padding: 24px 24px 40px; display: flex; flex-direction: column; gap: 14px; }
@@ -70,8 +71,8 @@ header h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.01em
 .card.is-on { border-color: var(--ring-on); animation: onpulse 4s ease-in-out infinite; }
 .card.is-off { border-color: var(--ring-off); }
 @keyframes onpulse {
-  0%,100% { box-shadow: 0 0 0 1px rgba(var(--glow),.45), 0 0 2px 0 rgba(var(--glow),.08); }
-  50% { box-shadow: 0 0 0 1px rgba(var(--glow),.75), 0 0 10px 2px rgba(var(--glow),.26); }
+  0%,100% { box-shadow: 0 0 0 1px rgba(var(--glow),.55), 0 0 5px 0 rgba(var(--glow),.16); }
+  50% { box-shadow: 0 0 0 1.5px rgba(var(--glow),.9), 0 0 16px 4px rgba(var(--glow),.4); }
 }
 @media (prefers-reduced-motion: reduce) { .card.is-on { animation: none; box-shadow: 0 0 0 1px rgba(var(--glow),.5); } }
 body.dragging .card { animation: none; }
@@ -107,6 +108,8 @@ body.dragging .card { animation: none; }
 .c-pw { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .c-pw small { font-size: 12px; color: var(--text-2); font-weight: 500; margin-left: 2px; }
 .card:not(.is-on) .c-pw { color: var(--text-3); }
+.c-down { font-size: 15px; font-weight: 650; color: var(--critical-text); line-height: 1.75; }
+.c-down.wait { color: var(--text-3); font-weight: 550; }
 .c-state { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-2); }
 .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: var(--off); }
 .is-on .dot { background: var(--on); } .is-offline .dot { background: var(--critical); }
@@ -146,6 +149,10 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .dh h3 { margin: 0; font-size: 16px; }
 .db { padding: 16px; display: grid; gap: 16px; max-height: 70vh; overflow: auto; }
 dialog h4 { margin: 0 0 8px; font-size: 13px; color: var(--text-2); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.demo-row { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.demo-row h4 { margin: 0 0 2px; }
+.demo-row .toggle { margin-left: auto; }
+.locked-note { font-size: 13px; color: var(--text-2); padding: 10px 12px; border: 1px dashed var(--border); border-radius: 8px; }
 .devlist { display: grid; gap: 6px; }
 .devlist .r { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
 .devlist .h { color: var(--text-3); font-size: 12px; }
@@ -253,8 +260,16 @@ input { font: inherit; padding: 7px 9px; border-radius: 8px; border: 1px solid v
 <dialog id="dlg">
   <div class="dh"><h3>Devices &amp; settings</h3><div class="spacer"></div><button class="btn" id="dlgClose">Close</button></div>
   <div class="db">
-    <div><h4>Devices</h4><div class="devlist" id="devList"></div></div>
-    <div>
+    <div class="demo-row">
+      <div>
+        <h4 id="demoLabel">Demo mode</h4>
+        <div class="msg" id="demoNote">Show 20 simulated devices instead of your switches. Your switches keep being read and logged while it's on.</div>
+      </div>
+      <button type="button" class="toggle" role="switch" id="demoSwitch" aria-checked="false" aria-labelledby="demoLabel" aria-describedby="demoNote"></button>
+    </div>
+    <div class="locked-note" id="demoLocked" hidden>Demo mode is on, so these are the simulated devices. Turn it off to add, edit or remove your real switches.</div>
+    <div id="realDevs"><h4>Devices</h4><div class="devlist" id="devList"></div></div>
+    <div id="realForm">
       <h4 id="formTitle">Add a MINI-1GSP</h4>
       <form class="f" id="devForm" autocomplete="off">
         <label>Name<input name="name" placeholder="Water heater" required></label>
@@ -376,6 +391,7 @@ function makeDemoApi() {
       if (m) { const d = defs.find(x => x.id === decodeURIComponent(m[1])); if (d.offline) throw new Error("unreachable (timed out)");
         d.on = body.on === "toggle" ? !d.on : !!body.on; return {on: d.on}; }
       if (p === "/api/all") { defs.forEach(d => { if (!d.offline) d.on = !!body.on; }); return {}; }
+      if (p === "/api/demo") throw new Error("Needs server.py");
       if (p === "/api/devices") { const d = defs.find(x => x.id === body.id);
         if (d) { d.name = body.name || d.name; if (body.host) d.host = body.host; return {id: d.id}; }
         throw new Error("Adding devices needs server.py"); }
@@ -493,6 +509,7 @@ function syncCards() {
 function updateCard(c, d) {
   const {el, r} = c; c.name = d.name;
   const online = !!d.online, on = online && !!d.on;
+  const status = online ? "online" : (d.status || "offline");  // "connecting" until a new switch's first replies
   el.classList.toggle("is-on", on);
   el.classList.toggle("is-off", online && !d.on);
   el.classList.toggle("is-offline", !online);
@@ -504,15 +521,22 @@ function updateCard(c, d) {
   r.grip.setAttribute("aria-label", `Move ${d.name}: drag, or use arrow keys`);
   if (!r.toggle.classList.contains("busy")) r.toggle.setAttribute("aria-checked", String(!!d.on));
   r.toggle.disabled = !online;
-  r.toggle.setAttribute("aria-label", `${d.name}: ${d.on ? "on" : "off"}`);
-  const [v, u] = online ? partsW(d.on ? d.power_w : 0) : ["–", ""];
-  r.pw.innerHTML = `${v}<small>${u}</small>`;
-  r.st.textContent = !online ? "Offline" : d.on ? "On" : "Off";
+  r.toggle.setAttribute("aria-label", online ? `${d.name}: ${d.on ? "on" : "off"}` : `${d.name}: device offline`);
+  const stateEl = $(".c-state", el);
+  if (online) {
+    const [v, u] = partsW(d.on ? d.power_w : 0);
+    r.pw.innerHTML = `${v}<small>${u}</small>`;
+    r.st.textContent = d.on ? "On" : "Off";
+    stateEl.hidden = false;
+  } else {
+    r.pw.innerHTML = status === "connecting" ? `<span class="c-down wait">Connecting…</span>` : `<span class="c-down">Device offline</span>`;
+    stateEl.hidden = true;
+  }
+  r.pw.title = !online && d.error ? `Not responding at ${d.host}: ${d.error}` : "";
   const va = online && d.voltage != null ? ` · ${Math.round(d.voltage)} V · ${(d.current || 0).toFixed(2)} A` : "";
   r.today.innerHTML = `Today <b>${fmtKwh(d.today_kwh)} kWh</b>`;
   r.today.title = `Total ${fmtKwh(d.total_kwh)} kWh${va}`;
   r.err.hidden = true;
-  const st = $(".c-state", el); st.title = !online && d.error ? d.error : "";
   r.pSvg.setAttribute("aria-label", `Power for ${d.name}, last ${rangeLabel(powerMinutes)}`);
   r.eSvg.setAttribute("aria-label", `Daily energy for ${d.name}, last ${energyDays} days`);
 }
@@ -576,7 +600,7 @@ function renderBanner() {
   let text = null, warn = false;
   if (api !== realApi) text = "Live data isn't available, so this is a preview with simulated data. Start server.py on a computer on the same network as your MINI-1GSPs — this page switches to live data as soon as it answers.";
   else if (failures > 2) { text = "Live data isn't available right now: can't reach server.py. Showing the last values received — retrying every second."; warn = true; }
-  else if (state?.demo) text = "Demo mode: server.py is running with --demo, so these are simulated devices. Restart it without --demo for live data.";
+  else if (state?.demo) text = "Demo mode is on: these are 20 simulated devices. Turn it off in Devices & settings to see your switches (they're still being read and logged).";
   b.hidden = !text; b.classList.toggle("warn", warn);
   if (text && b.textContent !== text) b.textContent = text;
 }
@@ -696,7 +720,30 @@ segment("#energyRange", v => { energyDays = v; loadEnergy(); });
 
 /* ---------------- manage dialog ---------------- */
 const dlg = $("#dlg");
+function renderDemoSwitch() {
+  const sw = $("#demoSwitch"), live = api === realApi;
+  if (!sw.classList.contains("busy")) sw.setAttribute("aria-checked", String(!!state.demo));
+  sw.disabled = !live;
+  $("#demoNote").textContent = live
+    ? "Show 20 simulated devices instead of your switches. Your switches keep being read and logged while it's on."
+    : "This preview isn't connected to server.py, so it's always simulated. The switch works when the page is served by server.py.";
+  const locked = live && !!state.demo;
+  $("#demoLocked").hidden = !locked; $("#realDevs").hidden = locked; $("#realForm").hidden = locked;
+}
+$("#demoSwitch").addEventListener("click", async () => {
+  const sw = $("#demoSwitch"); if (sw.disabled) return;
+  const want = sw.getAttribute("aria-checked") !== "true";
+  sw.classList.add("busy"); sw.disabled = true; sw.setAttribute("aria-checked", String(want));
+  $("#demoNote").textContent = want ? "Turning on demo mode… the first time takes a few seconds while it makes up a month of history." : "Switching back to your switches…";
+  try {
+    state = await api.send("POST", "/api/demo", {on: want}); failures = 0;
+    renderTop(); syncCards(); loadPower(); loadEnergy(); renderDevList();
+    say(want ? "Demo mode on: showing simulated devices" : "Demo mode off: showing your switches");
+  } catch (err) { sw.setAttribute("aria-checked", String(!want)); alert("Couldn't switch demo mode: " + err.message); }
+  sw.classList.remove("busy"); renderDemoSwitch();
+});
 function renderDevList() {
+  renderDemoSwitch();
   $("#devList").innerHTML = state.devices.length ? state.devices.map(d => `<div class="r" data-id="${esc(d.id)}">
     <div><div>${esc(d.name)}</div><div class="h">${esc(d.host)} · ch ${d.channel}</div></div><div class="spacer"></div>
     <button class="btn" data-act="edit">Edit</button><button class="btn danger" data-act="del">Remove</button></div>`).join("")
