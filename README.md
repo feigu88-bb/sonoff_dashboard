@@ -29,10 +29,16 @@ python3 server.py               # your real devices (creates devices.json on fir
 - **Your cards stay in place:** same names, order and IP addresses, fed simulated readings and a month of made-up history instead of live data. Each card gets a believable pattern from its name, so a "water heater" cycles at about 1.5 kW and a "fridge" cycles at about 140 W.
 - **Your real switches are never switched while it's on.** Toggles and All on / All off only change the simulated data. The real switches keep being read and logged in the background, and their history (`energy.db`) is kept separate from the demo's (`demo.db`).
 - **You can still add, rename, reorder or remove switches,** and those changes are saved for real.
-- **With no switches set up yet,** demo mode shows 20 sample devices instead, and switches to your own cards as soon as you add one.
+- **The 20 sample seats** get demo patterns of their own (the Sofa cycles like a heater, and so on). If you remove every card, demo mode shows the seats again until you add a switch.
 - **The choice is saved** in `devices.json` and wins over `--demo` / `SONOFF_DEMO`, which only set the mode for the very first start.
 
-Open `http://<computer-ip>:8080` from any phone or PC on your network, then add your switches under **Devices & settings**, or edit `devices.json` (see `devices.example.json`). The card order follows the order in that file.
+Open `http://<computer-ip>:8080` from any phone or PC on your network.
+
+**First run:** the device list starts with **20 sample seats** (Sofa, Armchair, …), so the dashboard has cards right away. Their addresses are placeholders in `192.0.2.x`, a range reserved for documentation that never reaches a real device, so until you change them they show **Device offline** and nothing on your network is contacted. To use them:
+- **Turn a seat into one of your switches:** click its IP address on the card and type the switch's address. Rename it the same way, and set a password under **Devices & settings → Edit** if the switch has one.
+- **Or remove seats** you don't need under **Devices & settings**, and add your switches there or in `devices.json` (see `devices.example.json`).
+
+The seats are added only once. Removing them doesn't bring them back, and an existing `devices.json` that already lists switches is never changed. The card order follows the order in that file.
 
 Requirements: Python 3.8 or newer on an always-on machine on the same LAN as the switches, such as a Raspberry Pi, NAS or home server. It needs no pip installs.
 

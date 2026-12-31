@@ -213,6 +213,9 @@ SIM_FALLBACK = [("heater", 1200), ("fridge", 140), ("pump", 600), ("lamp", 60), 
 def sim_profile(cfg):
     if cfg.get("sim"):
         return tuple(cfg["sim"])
+    seat = SEAT_PROFILES.get(str(cfg.get("name", "")))
+    if seat:
+        return seat
     name = " " + str(cfg.get("name", "")).lower() + " "
     for words, prof in SIM_GUESSES:
         if any(w in name for w in words):
@@ -290,6 +293,18 @@ DEMO_DEVICES = [
     ("Stool", "lamp", 40), ("Chaise", "pump", 400), ("Saddle", "flat", 65),
     ("Pouf", "coffee", 1300), ("Toilet", "heater", 950),
 ]
+
+
+SEAT_PROFILES = {n: (k, r) for n, k, r in DEMO_DEVICES}
+
+
+def seed_devices():
+    """The 20 sample seats, as ordinary device entries. Their addresses are in 192.0.2.0/24, a range
+    reserved for documentation that never reaches a real device, so nothing on your network is
+    contacted until you give a card a real switch's IP."""
+    return [{"id": re.sub(r"[^a-z0-9]+", "-", n.lower()).strip("-"), "name": n,
+             "host": f"192.0.2.{41 + i}", "user": "admin", "password": "", "channel": 1}
+            for i, (n, _k, _r) in enumerate(DEMO_DEVICES)]
 
 
 # --------------------------------------------------------------------------- #
@@ -435,8 +450,7 @@ class DeviceSet:
             for dev_id, old in self.devices.items():
                 if new.get(dev_id) is not old:
                     old.close()
-                    if dev_id not in new:
-                        self.state.pop(dev_id, None)
+                    self.state.pop(dev_id, None)  # removed, or settings changed: start fresh
             started = [i for i, dev in new.items() if self.devices.get(i) is not dev]
             self.devices = new
         for dev_id in started:
@@ -487,7 +501,7 @@ class DeviceSet:
                 rows_raw.append((dev_id, t, p, total, 1))
             done.append(dev_id)
         with self.store.lock:
-            self.store.db.executemany("INSERT INTO minutes VALUES(?,?,?,?,?)", rows_min)
+            self.store.db.executemany("INSERT OR REPLACE INTO minutes VALUES(?,?,?,?,?)", rows_min)
             self.store.db.executemany("INSERT INTO readings VALUES(?,?,?,?,?)", rows_raw)
             self.store.db.commit()
             self.store.rolled_to = min(self.store.rolled_to or 1e18, int(hour_ago // 60) * 60)
@@ -597,6 +611,16 @@ class App:
         with open(CONFIG_PATH) as f:
             cfg = {**DEFAULT_CONFIG, **json.load(f)}
         cfg["devices"] = list(cfg.get("devices") or [])
+        if not cfg.get("seeded"):
+            # first run (or a list that has never been filled): start with the 20 sample seats,
+            # once only, so removing them all later doesn't bring them back
+            if not cfg["devices"]:
+                cfg["devices"] = seed_devices()
+            cfg["seeded"] = True
+            tmp = CONFIG_PATH + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(cfg, f, indent=2)
+            os.replace(tmp, CONFIG_PATH)
         return cfg
 
     def _save_config(self):
@@ -624,11 +648,14 @@ class App:
         ds = self.demo_set
         if ds is None:
             return
-        before = set(ds.devices)
-        ds.build()
-        added = set(ds.devices) - before
-        if added:
-            ds.backfill(added)
+        try:  # a demo hiccup must never fail a change to your real devices
+            before = set(ds.devices)
+            ds.build()
+            added = set(ds.devices) - before
+            if added:
+                ds.backfill(added)
+        except Exception as e:  # noqa: BLE001
+            print("demo update error:", e)
 
     def set_demo(self, on):
         on = bool(on)
